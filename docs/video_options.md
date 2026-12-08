@@ -130,6 +130,8 @@ design at 99 %: against the halfword plane, the same seeds give 18,209, 18,219, 
 spreading a design this full by some 60), and the whole design 70 more on average, which is about 0.4 %. Six seeds were fitted, one closes timing (seed 6,
 worst slack +0.014 ns; the others fail in the CPU's paths, by up to 0.56 ns, and one in a hold path by 0.03 ns): `projects/fits.json` has it.
 
+On the build with the FPD64's `div.d` (the divider with its own adder), the design with the option is 18,246 ALMs of 18,480 (99 %); the plane's own logic is only some 260 ALUTs more, but with every logic block full the fitter inflates all of them by 4 to 5 %. With the default packing effort six seeds fitted (1 to 6) failed by -0.017 to -0.41 ns, in one to three endpoints of the CPU's clock; with `ALM_REGISTER_PACKING_EFFORT High` (`projects/mirlo.qsf`) seed 3 closes (+0.031 ns, 128 analyses none negative; seeds 1 and 2 fail by -0.47 and -0.37 ns). The effort changes which seeds close, not the area: any later change of the sources needs its fit repeated.
+
 What it cannot do:
 
 * **A game that blends over what the CPU drew, or draws into an image another way, shows that part as without the option.**

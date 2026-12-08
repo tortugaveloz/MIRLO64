@@ -118,6 +118,8 @@ module mirlo_regs (
     input  wire         mon_dp,             // the RDP completed a SYNC FULL (a pulse)
     output logic        mon_own, mon_rcp,   // IP2 is mon_rcp, not the RSP's; the line
     output logic        mon_irq,            // the monitor's interrupt
+    output wire         pi_eng_busy,        // the PI's engine is copying
+    output wire         up_b12,             // the uptime's bit 12: a tick every 4096 clocks (65 us)
     // MIRLO_MI / MIRLO_PI: the MI in hardware and the PI's DMA engine (rcp_mi.sv)
     output logic        mon_mi,             // IP2 is the MI's line
     output wire         mi_line,
@@ -140,6 +142,9 @@ module mirlo_regs (
     input  wire  [31:0] io_wd,
     input  wire  [3:0]  io_be,
     output wire         io_ack,
+    output wire         mi_rep_on,                   // MI's repeat mode (rcp_mi.sv), for cpu_port
+    output wire  [6:0]  mi_rep_cnt,
+    input  wire         mi_rep_done,
     output logic        d2_flash,
     // the PSRAMs (psram.sv) are set up -- MONITOR.ID bit 8
     input  wire         ps_ready,
@@ -382,6 +387,8 @@ always_ff @(posedge clk) begin
     end
 end
 assign mon_irq = mon_own && ((mon_pend & mon_mask) != 0);
+assign pi_eng_busy = pi_busy;
+assign up_b12 = uptime[12];
 
 // the MI, and the PI's engine
 rcp_mi #(.PI(PI_PRESENT), .PI2(PI2_PRESENT), .ROM64(ROM64_PRESENT)) mi (.clk, .rst, .sp_lvl(mon_sp), .vi_pulse(mon_vi ? vi_irq : mon_field), .vi_clr(vi_clr), .ai_pulse(ai_irq), .ai_clr(ai_clr), .si_pulse(si_irq), .si_clr(si_clr), .dp_pulse(mon_dp),
@@ -389,7 +396,8 @@ rcp_mi #(.PI(PI_PRESENT), .PI2(PI2_PRESENT), .ROM64(ROM64_PRESENT)) mi (.clk, .r
     .dst_we(wr && a == R_MONITOR_PIDST), .src_we(wr && a == R_MONITOR_PISRC), .len_we(wr && a == R_MONITOR_PILEN), .csr_wd(r_wdata[25:0]),
     .intr(mi_intr), .mask_o(mi_mask), .pi_busy, .pi_cnt,
     .w_mi(mi_w_mi), .w_pi(mi_w_pi), .w_we(mi_w_we), .w_a(mi_w_a), .w_wd(mi_w_wd), .w_rd(mi_w_rd), .line(mi_line),
-    .d_req, .d_we, .d_adr, .d_ps, .d_sel, .d_wdata, .d_rdata, .d_ack, .io_req, .io_we, .io_adr, .io_ps, .io_wd, .io_be, .io_ack);
+    .d_req, .d_we, .d_adr, .d_ps, .d_sel, .d_wdata, .d_rdata, .d_ack, .io_req, .io_we, .io_adr, .io_ps, .io_wd, .io_be, .io_ack,
+    .rep_on(mi_rep_on), .rep_cnt(mi_rep_cnt), .rep_done(mi_rep_done));
 
 assign ai_step_we = wr && a == R_MONITOR_AIRATE;     // (MIRLO_AI: the runtime's resampler step, rcp_ai.sv)
 assign ai_step_wd = r_wdata[19:0];

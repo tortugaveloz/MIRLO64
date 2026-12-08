@@ -28,7 +28,8 @@
 
 module mirlo_mips #(
     parameter BOOTROM = `MIPS_INIT_BOOTROM,
-    parameter int SDR_T_INIT = 12600
+    parameter int SDR_T_INIT = 12600,
+    parameter bit AI_LP = 1'b0                // the AI's output low-pass (rcp_ai.sv)
 ) (
     input  wire          altera_reserved_tck,
     input  wire          altera_reserved_tdi,
@@ -223,6 +224,8 @@ logic        cpu_irq, mon_irq, mon_own, mon_rcp, mon_sp, mon_field, mon_dp;
 localparam bit CPU_FAST = 1'b1;
 logic        rst_cpu, irq_s, irq_mon_s, c_irq, c_irq_mon;
 logic        c_x_req, c_x_ack, st_valid, st_dev, st_full, st_done;
+logic        mi_rep_on, mi_rep_done;                   // MI's repeat mode (rcp_mi.sv) and its end, for cpu_port
+logic  [6:0] mi_rep_cnt;
 logic [31:0] c_x_addr, c_x_rdata, st_addr, st_data;
 logic [3:0]  st_strb;
 always_ff @(posedge clk_cpu) rst_cpu <= reset;
@@ -238,7 +241,7 @@ cpu_port #(.PORT(1)) pc (.clk_c(clk_cpu), .rst_c(rst_cpu),
     .c_x_req, .c_x_addr, .c_x_ack, .c_x_rdata, .c_irq, .c_irq_mon,
     .clk, .rst,
     .p_valid(p_valid[1]), .p_we(p_we[1]), .p_addr(p_addr[1]), .p_wdata(p_wdata[1]), .p_be(p_be[1]),
-    .p_ready(p_ready[1]), .p_rdata, .rd_next, .rd_next_tag,
+    .p_ready(p_ready[1]), .p_rdata, .rd_next, .rd_next_tag, .rep_on(mi_rep_on), .rep_cnt(mi_rep_cnt), .rep_done(mi_rep_done),
     .x_req, .x_we, .x_addr, .x_wdata, .x_strb, .x_ack, .x_rdata, .irq(irq_s), .irq_mon(irq_mon_s));
 assign s_busy = 1'b0;
 // (the CPU's reads go first, with the RSP's DMA: it waits for each line it misses)
@@ -346,6 +349,34 @@ logic [4:0]  rx_addr;                                // x_addr[6:2]
 logic        rx_we;
 logic        rsp_h_ready;
 wire         rsp_x_go = xs == X_RSP && (!rx_we || rsp_h_ready);
+// An audio task's microcode reads the sample data the PI's engine copies from the cartridge, and the game starts it believing the
+// copies done: on the console a PI copy of a few hundred bytes takes tens of microseconds, here it can take a millisecond behind the
+// RDP and the scan-out, and the microcode decoded what had not arrived yet (a burst of noise). The write of SP_STATUS that clears halt
+// is held, for such a task, while the engine copies or has copied within the last 0.5 ms ( the game's PI queue starts its
+// next copy within that of the one before ending, the gaps in a chain of copies being a few hundred microseconds) -- or 4 ms. The write is taken (the CPU goes on); a read of SP_STATUS meanwhile
+// finds the RSP halted; a write that sets halt drops the held one.
+// (counted in ticks of the uptime's bit 12, 65 us: SP_QUIET 8 ticks, 0.5 ms; SP_HOLD_MAX 64 ticks, 4 ms)
+logic        pi_eng_busy, rsp_task_aud, up_b12;
+logic        sp_hold, up_d;
+logic [24:0] sp_hold_wd;
+logic [6:0]  sp_hold_t;
+logic [3:0]  pi_idle_t;                                              // ticks since the engine last copied (saturates at 8)
+wire         sp_tick   = up_b12 != up_d;
+wire         pi_recent = pi_idle_t != 4'd8;
+wire         sp_st_w   = rsp_x_go && rx_we && !rx_addr[4] && rx_addr[3:0] == 4'd4;
+wire         sp_defer  = sp_st_w && rx_wdata[0] && !rx_wdata[1] && rsp_task_aud && (pi_recent || sp_hold);
+wire         sp_release = sp_hold && !rsp_x_go && xs != X_RSP && rsp_h_ready && (!pi_recent || sp_hold_t[6]);
+always_ff @(posedge clk) begin
+    up_d <= up_b12;
+    if (rst) begin sp_hold <= 1'b0; sp_hold_t <= '0; pi_idle_t <= 4'd8; sp_hold_wd <= '0; end
+    else begin
+        if (pi_eng_busy) pi_idle_t <= '0; else if (pi_recent && sp_tick) pi_idle_t <= pi_idle_t + 4'd1;
+        if (sp_defer) begin sp_hold <= 1'b1; sp_hold_wd <= rx_wdata[24:0]; sp_hold_t <= '0; end
+        else if (sp_st_w && rx_wdata[1]) sp_hold <= 1'b0;                    // halt set: the held start is void
+        else if (sp_release) sp_hold <= 1'b0;
+        if (sp_hold && !sp_hold_t[6] && sp_tick) sp_hold_t <= sp_hold_t + 7'd1;
+    end
+end
 always_ff @(posedge clk) begin
     x_ack <= 0;
     if (rst) begin xs <= X_IDLE; bus_errors <= 0; end
@@ -464,9 +495,10 @@ mirlo_regs regs (.clk, .rst,
     .su_valid, .su_ready, .su_data, .cmd_valid, .cmd_ready, .cmd_data,
     .rdp_sync_count(rdp_sync), .rdp_load_count(rdp_load), .rdp_unknown_ops(rdp_unknown), .rdp_idle,
     .uart_we(r_uart_we), .uart_byte(r_uart_byte), .uart_txfull, .uart_rx_pop, .uart_rx_byte, .uart_rxempty,
-    .mon_sp, .mon_field, .mon_dp, .mon_own, .mon_rcp, .mon_irq,
+    .mon_sp, .mon_field, .mon_dp, .mon_own, .mon_rcp, .mon_irq, .pi_eng_busy, .up_b12,
     .mon_mi, .mi_line, .mi_w_mi(mi_op && x_mi), .mi_w_pi(mi_op && x_pi), .mi_w_we(x_we), .mi_w_a(x_addr[3:2]), .mi_w_wd(x_wdata), .mi_w_rd,
     .d_req, .d_we, .d_adr, .d_ps, .d_sel, .d_wdata, .d_rdata(pa_dat_r), .d_ack,
+    .mi_rep_on, .mi_rep_cnt, .mi_rep_done,
     .io_req(xs == X_CART), .io_we(x_we), .io_adr, .io_ps(io_ps && (x_rom || x_psw || x_psh || x_d2)), .io_wd(x_wdata), .io_be(x_strb), .io_ack, .d2_flash, .ps_ready,
     .mon_vi, .vi_thr, .vi_irq, .vi_chg, .vi_clr,
     .mon_ai, .ai_irq, .ai_clr, .ai_chg, .ai_dac, .ai_step_we, .ai_step_wd,
@@ -522,14 +554,14 @@ logic        dpc_start_ok;
 // (MIRLO_RSP_MULW, with 4 lanes: the multiplies on eight)
 localparam bit RSP_MULW = 1'b1;
 rsp_top #(.LANES(`MIRLO_RSP_LANES), .MULW(RSP_MULW), .DIV_ROM(`MIPS_INIT_RSP_DIV)) rsp (.clk, .rst,
-    .h_we(rsp_x_go && rx_we && !rx_addr[4]), .h_rd(rsp_x_go && !rx_we && !rx_addr[4]), .h_addr(rx_addr[3:0]), .h_wdata(rx_wdata), .h_rdata(rsp_h_rdata),
+    .h_we((rsp_x_go && rx_we && !rx_addr[4] && !sp_defer) || sp_release), .h_rd(rsp_x_go && !rx_we && !rx_addr[4]), .h_addr(sp_release ? 4'd4 : rx_addr[3:0]), .h_wdata(sp_release ? {7'd0, sp_hold_wd} : rx_wdata), .h_rdata(rsp_h_rdata),
     .h_ready(rsp_h_ready), .irq(rsp_irq),
     .r_valid(rsp_r_valid), .r_we(rsp_r_we), .r_addr(rsp_r_addr), .r_wdata(rsp_r_wdata),
     .r_ready(p_ready[3]), .r_rvalid(p_rvalid[3]), .r_rdata(p_rdata),
     .dpc_start_we(rsp_dpc_start_we), .dpc_end_we(rsp_dpc_end_we), .dpc_status_we(rsp_dpc_status_we), .dpc_wdata(rsp_dpc_wdata),
     .dpc_start({8'd0, dpc_start}), .dpc_end({8'd0, dpc_end_rd}), .dpc_current({8'd0, dpc_current}), .dpc_status,
     .dx_addr(dpc_dx_addr), .dx_data(dpc_dx_data),
-    .halted(rsp_halted), .unimpl(rsp_unimpl),
+    .halted(rsp_halted), .task_aud(rsp_task_aud), .unimpl(rsp_unimpl),
     .tr_e(), .tr_e_pc(), .tr_e2(), .tr_e_we(), .tr_e_wr(), .tr_we(), .tr_wr(), .tr_val(), .tr_mw(), .tr_v(), .tr_vp());
 assign cpu_irq     = mon_own ? (mon_mi ? mi_line : mon_rcp) : (game_irq | rsp_irq);       // (the monitor's: the game's own IP2 is the monitor's line)
 assign mon_sp      = rsp_irq;
@@ -702,7 +734,7 @@ rcp_vi vi (.clk, .rst, .sc_line(vi_line), .sc_latch(vi_latch), .tv_pal, .tv_def(
     .irq(vi_irq), .chg(vi_chg), .base(vi_base), .il(vi_il), .black(vi_blk), .gamma(vi_gm), .aa(vi_aa), .divot(vi_dv), .dedither(vi_dd));
 // ---------------------------------------------------------------- the AI (MIRLO_AI: rcp_ai.sv)
 // The Pocket's audio FIFO has two writers: the CSR's (the runtime's software AI, a program's) and the AI's
-rcp_ai ai (.clk, .rst, .a(x_addr[4:2]), .wd(x_wdata), .wr_s(ai_op && x_we), .rd(ai_rd), .clr(ai_clr), .irq(ai_irq), .chg(ai_chg),
+rcp_ai #(.LP(AI_LP)) ai (.clk, .rst, .a(x_addr[4:2]), .wd(x_wdata), .wr_s(ai_op && x_we), .rd(ai_rd), .clr(ai_clr), .irq(ai_irq), .chg(ai_chg),
     .step_we(ai_step_we), .step_wd(ai_step_wd), .dac(ai_dac), .fill(apf_audio_buffer_fill[9:0]), .fw(ai_fw), .fd(ai_fd),
     .req(ai_req), .adr(ai_adr), .ack(ai_ack), .rdata(pa_dat_r));
 // ---------------------------------------------------------------- the SI (MIRLO_SI: rcp_si.sv)
