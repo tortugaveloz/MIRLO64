@@ -113,7 +113,7 @@ that is the only time it is looked at.
 ## Settings
 
 Two entries in the core's menu. **Analogizer video**: Off, RGBS, RGsB, YPbPr, Y/C NTSC, Y/C PAL, RGBHV, and RGBHV with scanlines 25 %, 50 %, 75 % (the
-scanlines dim the odd lines, which only the doubled RGBHV picture has). The Pocket's own picture stays on. **Analogizer controllers**: which of the four
+scanlines dim the odd lines, which only the doubled RGBHV picture has). The Pocket's own picture stays on, except with **RGBS**, **YPbPr** or **Y/C NTSC Pocket Blank**: its screen (and the Dock's picture) is then black while the adapter shows the game (the entry's value is the mode plus 16; any mode can have one, by `interact.json` alone). **Analogizer controllers**: which of the four
 players are the real N64 controllers on the adapter's SNAC connector and which are the Dock's -- **Dock: P1P2P3P4** (the default: none is the SNAC's), SNAC: P1P2P3P4,
 Dock: P1 with SNAC: P2P3P4, SNAC: P1 with Dock: P2P3P4, SNAC: P1P2 with Dock: P3P4, SNAC: P1P2P3 with Dock: P4 ([below](#the-switch-the-menus-analogizer-controllers)). The two are independent:
 the video uses banks 1 to 3 and the controllers pins 30, 31 and bank 0.
@@ -121,7 +121,7 @@ the video uses banks 1 to 3 and the controllers pins 30, 31 and bank 0.
 The Pocket's menu has two limits, both measured on a Pocket: it shows only 14 of the core's entries (a 15th loads without
 an error and is silently left out, so "Restart Game" has to stay the 14th, the last), and it refuses an `interact.json`
 whose lists have more than about 75 options in all ("Load error in 'interact'": 75 loads, 77 does not, 76 untried). The
-core's menu has 14 entries and 74 options: the two sticks share one "Stick dead zone" (steps of 10 %, 0 to 70 %) to make
+core's menu has 14 entries and 75 options: the two sticks share one "Stick dead zone" (steps of 10 %, 0 to 70 %) to make
 room for the video entry, the Expansion Pak and the Gameshark codes share one list ("Expansion Pak/Gameshark") to make
 room for "Video settings" ([video_options.md](video_options.md)), and the two controllers' paks share one list ("Controller paks") to make room for "Analogizer controllers".
 
