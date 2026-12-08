@@ -89,8 +89,10 @@ The modules are checked in simulation against the standards, not against an adap
 
 - the csync polarity (`CSYNC_ACTIVE_LOW`) and the RGBHV polarities (`HS_ACTIVE_LOW`, `VS_ACTIVE_LOW`);
 - the Y and C levels at the adapter's resistor network (`CGAIN` of `an_yc`: 12/16) and the burst's level;
-- the burst's place: 0.6 us (NTSC) after the sync; the scan-out's sync is 3.84 us wide (the standard's 4.7);
-- the carrier's phase restarts every line (the line rate is the scan-out's 15.82 kHz: a receiver relocks on each burst);
+- the burst's place: 5.3 us (NTSC) / 5.6 us (PAL) after the sync's leading edge; the scan-out's sync is 3.84 us wide (the
+  standard's 4.7);
+- the subcarrier runs freely (it is never restarted: a receiver's crystal PLL needs it continuous from line to line). The line
+  is the scan-out's 15.82 kHz, 226.23 NTSC cycles, so composite shows some dot pattern;
 - in RGBS and RGsB the colour is one clock (40 ns) behind the scan-out's and the sync two behind it (the YPbPr and Y/C
   modes have each their own delay, the sync and the signal aligned);
 - the RGBHV frame is 528 lines at 59.94 Hz, vsync 8 lines wide (`VS_LINES`, `VS_DELAY` for the standard's 2);
@@ -111,7 +113,7 @@ that is the only time it is looked at.
 ## Settings
 
 Two entries in the core's menu. **Analogizer video**: Off, RGBS, RGsB, YPbPr, Y/C NTSC, Y/C PAL, RGBHV, and RGBHV with scanlines 25 %, 50 %, 75 % (the
-scanlines dim the odd lines, which only the doubled RGBHV picture has). The Pocket's own picture stays on. **Analogizer controllers**: which of the four
+scanlines dim the odd lines, which only the doubled RGBHV picture has). The Pocket's own picture stays on, except with **RGBS**, **YPbPr** or **Y/C NTSC Pocket Blank**: its screen (and the Dock's picture) is then black while the adapter shows the game (the entry's value is the mode plus 16; any mode can have one, by `interact.json` alone). **Analogizer controllers**: which of the four
 players are the real N64 controllers on the adapter's SNAC connector and which are the Dock's -- **Dock: P1P2P3P4** (the default: none is the SNAC's), SNAC: P1P2P3P4,
 Dock: P1 with SNAC: P2P3P4, SNAC: P1 with Dock: P2P3P4, SNAC: P1P2 with Dock: P3P4, SNAC: P1P2P3 with Dock: P4 ([below](#the-switch-the-menus-analogizer-controllers)). The two are independent:
 the video uses banks 1 to 3 and the controllers pins 30, 31 and bank 0.
@@ -119,7 +121,7 @@ the video uses banks 1 to 3 and the controllers pins 30, 31 and bank 0.
 The Pocket's menu has two limits, both measured on a Pocket: it shows only 14 of the core's entries (a 15th loads without
 an error and is silently left out, so "Restart Game" has to stay the 14th, the last), and it refuses an `interact.json`
 whose lists have more than about 75 options in all ("Load error in 'interact'": 75 loads, 77 does not, 76 untried). The
-core's menu has 14 entries and 74 options: the two sticks share one "Stick dead zone" (steps of 10 %, 0 to 70 %) to make
+core's menu has 14 entries and 75 options: the two sticks share one "Stick dead zone" (steps of 10 %, 0 to 70 %) to make
 room for the video entry, the Expansion Pak and the Gameshark codes share one list ("Expansion Pak/Gameshark") to make
 room for "Video settings" ([video_options.md](video_options.md)), and the two controllers' paks share one list ("Controller paks") to make room for "Analogizer controllers".
 

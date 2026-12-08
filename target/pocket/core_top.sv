@@ -253,6 +253,7 @@ module core_top (
   // direction for all its bits): docs/analogizer.md, "The SNAC port as the console's PIF".
   wire        an_own;
   wire [2:0]  an_mode;
+  wire        an_blank;
   wire [7:0]  an_bank3, an_bank2;
   wire [4:0]  an_bank1_b;
   wire        an_vid_woven_s;         // (the scan-out's, clk_vid)
@@ -261,6 +262,10 @@ module core_top (
   // the settings are the SoC's (clk_sys) and hardly ever change: two flip-flops into the video clock
   logic [2:0] an_mode_s1, an_mode_s2;
   always_ff @(posedge clk_vid) begin an_mode_s1 <= an_mode; an_mode_s2 <= an_mode_s1; end
+  // "Pocket Blank": only with the adapter on the port (with a Game Boy cartridge the screen is the only picture)
+  logic       an_blank_s1, an_blank_s2;
+  always_ff @(posedge clk_vid) begin an_blank_s1 <= an_blank && an_own; an_blank_s2 <= an_blank_s1; end
+  wire        pocket_blank = an_blank_s2 && an_mode_s2 != 3'd0;
   wire        an_en = an_own && an_mode != 3'd0;      // (the adapter drives banks 1-3; sys-side level: it changes with the settings only)
   wire        sn_en;                                  // the Joybus has the SNAC pins (it needs `an_own`)
   wire        sn_p30_dir, sn_p30_oe, sn_p31_dir, sn_p31_oe, sn_b0_dir, sn_b0_oe;
@@ -1077,7 +1082,7 @@ module core_top (
       .vga_de(de),
       .vga_skip(skip),
       .vga_woven(an_vid_woven_s),
-      .an_mode(an_mode), .an_own(an_own),
+      .an_mode(an_mode), .an_own(an_own), .an_blank(an_blank),
 
       .use_jtag(use_jtag_s),
 
@@ -1197,8 +1202,9 @@ module core_top (
   assign video_rgb_clock = clk_vid;
   assign video_rgb_clock_90 = clk_vid_90deg;
   // Outside DE: the scan-out's word for the Pocket -- after a line's DE the scaler slot of the next frame on rgb[14:13]
-  // (rtl/soc/n64_video.sv) -- else 0.
-  assign video_rgb = de_delay ? rgb_delay : {9'd0, rgb_delay[14:13], 13'd0};
+  // (rtl/soc/n64_video.sv) -- else 0. With "Pocket Blank" the pixels are black and that word stays; an_out below takes
+  // rgb_delay itself, so the adapter's picture is the same.
+  assign video_rgb = de_delay ? (pocket_blank ? 24'd0 : rgb_delay) : {9'd0, rgb_delay[14:13], 13'd0};
 
   // The Analogizer's video (rtl/analogizer/an_out.sv): the scan-out's pads in the mode of the setting, on the cartridge port's banks 1-3
   an_out an_video (

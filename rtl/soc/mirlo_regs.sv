@@ -68,6 +68,7 @@ module mirlo_regs (
     output logic [31:0] ia_q,
     output wire  [2:0]  ia_an_mode,         // interact: the Analogizer's video (field 16: 0 off, 1 RGBS, 2 RGsB, 3 YPbPr, 4 Y/C NTSC, 5 Y/C PAL, 6 RGBHV; a larger value, from a build that had scanlines, 7..9, or a 10: mode 0), INTERACT2's bits 13:10 (the runtime's: "Analogizer controllers"), and its bit 31, which the
     output wire         ia_an_own,          //   runtime sets: the adapter owns the port (docs/analogizer.md)
+    output wire         ia_an_blank,        // its bit 4: the "Pocket Blank" entries (the mode plus 16): the Pocket's own screen black
     output wire  [4:0]  ia_crop_v,          // interact: "Crop Vertical" (lines; field 3) and "Crop Right" (pixels; field 5)
     output wire  [1:0]  ia_crop_r,          // ("Crop Horizontal", field 5: [1:0] columns at the right, [3:2] at the left)
     output wire  [1:0]  ia_crop_l,
@@ -245,6 +246,7 @@ assign ia_out32  = ia2[5];
 assign ia_deblur = ia2[6];
 wire [3:0] ia_an_video = ia2[3:0];
 assign ia_an_mode = ia_an_video >= 4'd7 ? 3'd0 : ia_an_video[2:0];     // (a value no entry has: the DAC as with Off)
+assign ia_an_blank = ia2[4];
 assign ia_an_own  = ia2[31];
 always_ff @(posedge clk) begin
     if (rst) begin ia0 <= 0; ia1 <= 0; ia2 <= 0; ia_ch0 <= 0; ia_ch1 <= 0; end
