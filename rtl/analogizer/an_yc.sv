@@ -11,20 +11,23 @@
 //    pixel steps (12.5 MHz) do not put sidebands into the luma's band.
 //      NTSC: fsc = 315/88 MHz = 3.579545 MHz, c = U sin + V cos.
 //      PAL:  fsc = 4.43361875 MHz, c = U sin +- V cos, the sign of V switching each line.
-//  - The colour burst follows the horizontal sync, 15 clock cycles (0.6 us) after the sync pulse ends (csync_n) in NTSC, 22 (0.9 us)
-//    in PAL (the scan-out's hs is high from pixel clock 656 to 704 of a line of 790 / 800, 48 pixels of 2 clocks;
-//    the picture, de, ends at 640 and starts again at 0 of the next line, so burst and sync are in the line's long back
-//    porch). NTSC: 9 cycles of -sin, i.e. 180 degrees to the U axis, amplitude 20 IRE (40 IRE peak to peak). PAL: 10 cycles of
-//    -U +- V, 135 and 225 degrees, alternating with the line (the swing the receiver uses to
-//    find the V switch), 300 mV peak to peak on a 700 mV white (46.9 codes of peak amplitude). The burst has the amplitude of its standard
-//    scaled by CGAIN/16 as the picture's chroma is, so a receiver that references its chroma gain to the burst sees the
-//    standard saturation. No burst while vs is high or in the vertical interval of an_csync.
+//  - The colour burst follows the horizontal sync, 37 clock cycles (1.48 us) after the sync pulse ends (csync_n) in NTSC, 44
+//    (1.76 us) in PAL. The scan-out's hs is 3.84 us wide (high from pixel clock 656 to 704 of a line of 790 / 800), narrower
+//    than the standard's 4.7, so these delays put the burst 5.3 / 5.6 us after the sync's LEADING edge, which is where a
+//    receiver opens its burst gate. NTSC: 63 clocks (9 cycles) of -sin, i.e. 180 degrees to the U axis, amplitude 20 IRE
+//    (40 IRE peak to peak). PAL: 57 clocks (10 cycles) of -U +- V, 135 and 225 degrees, alternating with the line (the swing
+//    the receiver uses to find the V switch), 300 mV peak to peak on a 700 mV white (46.9 codes of peak amplitude). The burst
+//    has the amplitude of its standard scaled by CGAIN/16 as the picture's chroma is, so a receiver that references its chroma
+//    gain to the burst sees the standard saturation. No burst while vs is high or in the vertical interval of an_csync.
 //  - The subcarrier is a 22-bit phase accumulator at the clock (the step is within 0.3 ppm of the subcarrier: 0.4 Hz NTSC,
 //    1.2 Hz PAL, 0.03 degrees over a line), and two 1024-entry sine tables in an M10K block each, one for U and one for V,
 //    that already carry the weights and the gain (so no multiplier scales U and V); V reads the same phase a quarter turn
-//    on (cos), or three quarters on when PAL reverses it. The phase is set to zero at the start of each burst, so every
-//    line has the same burst phase and a burst of whole cycles, and then runs on through the picture of the line that
-//    follows: the chroma phase is the picture's colour phase against the burst, which is what a receiver measures.
+//    on (cos), or three quarters on when PAL reverses it. The accumulator runs freely and is NEVER restarted: the burst is a
+//    gated piece of the same continuous carrier that modulates the picture. A receiver's burst oscillator is a crystal PLL with
+//    a pull-in range of a few hundred Hz that averages over many lines, so the burst phase has to follow one carrier from line
+//    to line. Restarting it each line makes the receiver see a carrier at a whole multiple of the line rate (226 x 15.823 kHz,
+//    3.6 kHz below NTSC's; 3.9 kHz above PAL's) and the colour does not lock. The line is not a half-odd multiple of the carrier
+//    (226.23 cycles in NTSC), so composite shows some dot pattern; S-Video does not.
 //
 // Chroma gain: with the weights above a full-saturation red or cyan has a chroma amplitude of 138 codes, more than the
 // 127 an 8-bit c centred on 128 can swing; yellow, at 100 % saturation, puts composite at 133 IRE. CGAIN = 12 (0.75)
@@ -76,8 +79,8 @@ localparam int BURST_PU = 312;                      // 33.2 x 8 / 0.8523, on the
 localparam int BURST_PV = 221;                      // 33.2 x 8 / 1.2021, on the V axis (PAL)
 // the burst starts DELAY cycles after csync_n rises: the picture path to c is 3 cycles after the phase register (ROM, product,
 // rounding) against 3 of csync_n's delay line beyond its own 2, hence the count from hs falling is DELAY + 2
-localparam int BSTART_N = 15 + 2, BSTART_P = 22 + 2;
-localparam int NCYC_N = 9, NCYC_P = 10;
+localparam int BSTART_N = 37 + 2, BSTART_P = 44 + 2;
+localparam int NLEN_N = 63, NLEN_P = 57;            // the burst in clocks: 9 cycles of NTSC, 10 of PAL, at 25 MHz
 
 // ------------------------------------------------------------------ luma, Pb, Pr (2 cycles)
 logic [7:0] y2, pb, pr;
@@ -104,31 +107,28 @@ end
 
 // ------------------------------------------------------------------ the burst and the subcarrier
 logic        hs_q;
-logic [4:0]  bcnt;                       // cycles since hs fell (stops at 31, so b_go is true once a line)
+logic [5:0]  bcnt;                       // cycles since hs fell (stops at 63, so b_go is true once a line)
 logic        burst_on, vsw;
-logic [3:0]  ncyc;
-logic [PH-1:0] phase;
-wire  [PH:0]   phase_n = {1'b0, phase} + {1'b0, pal ? STEP_P : STEP_N};
+logic [5:0]  blen;                       // cycles of the burst sent
+logic [PH-1:0] phase;                    // the subcarrier: free running
 wire         hs_fall = hs_q && !hs;
-wire         b_go    = bcnt == (pal ? 5'(BSTART_P) : 5'(BSTART_N));
+wire         b_go    = bcnt == (pal ? 6'(BSTART_P) : 6'(BSTART_N));
 always_ff @(posedge clk) begin
     hs_q <= hs;
     if (rst) begin
-        burst_on <= 1'b0; bcnt <= 5'd31; vsw <= 1'b0; ncyc <= 4'd0; phase <= '0;
+        burst_on <= 1'b0; bcnt <= 6'd63; vsw <= 1'b0; blen <= 6'd0; phase <= '0;
     end else begin
-        phase <= phase_n[PH-1:0];
-        if (bcnt != 5'd31) bcnt <= bcnt + 5'd1;
+        phase <= phase + (pal ? STEP_P : STEP_N);
+        if (bcnt != 6'd63) bcnt <= bcnt + 6'd1;
         if (hs_fall) begin
-            bcnt <= 5'd1; vsw <= !vsw;
+            bcnt <= 6'd1; vsw <= !vsw;
         end
-        if (b_go) begin
-            if (!vs && !vint) begin
-                burst_on <= 1'b1; phase <= '0; ncyc <= 4'd0;
-            end
+        if (burst_on) begin
+            blen <= blen + 6'd1;
+            if (blen == (pal ? 6'(NLEN_P - 1) : 6'(NLEN_N - 1))) burst_on <= 1'b0;
         end
-        if (burst_on && phase_n[PH]) begin                       // a whole cycle done
-            if (ncyc == (pal ? 4'(NCYC_P - 1) : 4'(NCYC_N - 1))) burst_on <= 1'b0;
-            else ncyc <= ncyc + 4'd1;
+        if (b_go && !vs && !vint) begin
+            burst_on <= 1'b1; blen <= 6'd0;
         end
     end
 end

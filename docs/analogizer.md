@@ -89,8 +89,10 @@ The modules are checked in simulation against the standards, not against an adap
 
 - the csync polarity (`CSYNC_ACTIVE_LOW`) and the RGBHV polarities (`HS_ACTIVE_LOW`, `VS_ACTIVE_LOW`);
 - the Y and C levels at the adapter's resistor network (`CGAIN` of `an_yc`: 12/16) and the burst's level;
-- the burst's place: 0.6 us (NTSC) after the sync; the scan-out's sync is 3.84 us wide (the standard's 4.7);
-- the carrier's phase restarts every line (the line rate is the scan-out's 15.82 kHz: a receiver relocks on each burst);
+- the burst's place: 5.3 us (NTSC) / 5.6 us (PAL) after the sync's leading edge; the scan-out's sync is 3.84 us wide (the
+  standard's 4.7);
+- the subcarrier runs freely (it is never restarted: a receiver's crystal PLL needs it continuous from line to line). The line
+  is the scan-out's 15.82 kHz, 226.23 NTSC cycles, so composite shows some dot pattern;
 - in RGBS and RGsB the colour is one clock (40 ns) behind the scan-out's and the sync two behind it (the YPbPr and Y/C
   modes have each their own delay, the sync and the signal aligned);
 - the RGBHV frame is 528 lines at 59.94 Hz, vsync 8 lines wide (`VS_LINES`, `VS_DELAY` for the standard's 2);

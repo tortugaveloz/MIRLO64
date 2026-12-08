@@ -8,9 +8,10 @@ The model, from the standards (SMPTE 170M, ITU-R BT.470, BT.601), is built from 
   burst = NTSC 9 cycles of -sin (180 degrees), amplitude g * 20 IRE = g * 43.8 codes;
           PAL 10 cycles, 135 / 225 degrees, amplitude g * 46.9 codes; none while vs is high
 with g = CGAIN / 16. Each bar's chroma and each line's burst is measured by a least-squares fit of a sine and a cosine at the
-exact subcarrier frequency (and a constant) over the samples, so nothing assumes the RTL's phase: the bar's phase against the
-burst, its amplitude, the burst's position (15 / 22 clocks after the sync ends), length (whole cycles) and the PAL alternation
-are the checks. Levels in codes (the unsigned 8-bit c, 128 = none)."""
+exact subcarrier frequency (and a constant) over the samples, all against ONE time origin (the first clock of the dump), as
+a receiver's crystal oscillator does: the burst phase has to stay put from line to line (the subcarrier is continuous). The
+other checks: the bar's phase against the burst, its amplitude, the burst's position (37 / 44 clocks after the sync ends),
+length (9 / 10 cycles) and the PAL alternation. Levels in codes (the unsigned 8-bit c, 128 = none)."""
 import sys
 import numpy as np
 
@@ -22,7 +23,7 @@ CLK = 25e6
 fsc = 4433618.75 if pal else 315e6 / 88
 w = 2 * np.pi * fsc / CLK                                # rad / clock
 NB = 10 if pal else 9
-DELAY = 22 if pal else 15
+DELAY = 44 if pal else 37
 P = 2 * (800 if pal else 790)
 g = CGAIN / 16.0
 BURST_A = g * (46.93 if pal else 43.8)                   # peak amplitude of the burst in codes
@@ -77,15 +78,25 @@ def fit(i0, i1, t0):
 eburst = []; ephase_b = []; epos = []; elen = []
 eamp = []; eph = []
 nburst = nnone = 0
-last_sign = None; last_k = None
+thetas = []; ttheta = []
 rms_b = 0
 white_black = []
 bar_err = {}
 fl = hs_fall[hs_fall > 3 * P]
 fl = fl[fl < N - 2 * P]
+def burst_phase(f):
+    a, b, _ = fit(f + LAT + DELAY, f + LAT + DELAY + int(np.ceil(NB * CLK / fsc)), 0)
+    return np.degrees(np.arctan2(b, a))
+s0 = 1
+if pal:                                                  # the sign of the first pair of lines gives the swing's parity
+    for k in range(len(fl) - 1):
+        if not vs[fl[k]] and not vs[fl[k + 1]]:
+            step = (burst_phase(fl[k + 1]) - burst_phase(fl[k]) + 180) % 360 - 180
+            s0 = (1 if step > 0 else -1) * (-1) ** k
+            break
 for k, f in enumerate(fl):
     out0 = f + LAT                                       # the output clock of the sync's trailing edge
-    t0 = out0 + DELAY                                    # where the burst starts: the phase zero
+    t0 = out0 + DELAY                                    # where the burst starts
     seg = c[out0: out0 + 160]
     nz = np.flatnonzero(np.abs(seg) > 3)
     if vs[f]:
@@ -101,24 +112,23 @@ for k, f in enumerate(fl):
         bad("burst length: last sample at t0+%d, expected t0+%d" % (last - t0, nsamp - 1))
     elen.append(last - t0 + 1)
     # the window must be silent before and after
-    if first < t0 - 1 or first > t0 + 2:       # (NTSC: the burst starts at a zero, so the first sample off 128 is t0 + 1)
+    if first < t0 or first > t0 + 1:
         bad("burst starts at t0%+d" % (first - t0))
     epos.append(first - t0)
-    a, b, rms = fit(t0, t0 + nsamp, t0)
+    a, b, rms = fit(t0, t0 + nsamp, 0)
     rms_b = max(rms_b, rms)
     Ab = np.hypot(a, b); psi = np.degrees(np.arctan2(b, a)) % 360
     if pal:
-        sign = 1 if b > 0 else -1
+        sign = s0 * (-1) ** k
         want = 135.0 if sign > 0 else 225.0
-        if last_sign is not None:
-            flip = (k - last_k) % 2 == 1
-            if (sign != last_sign) != flip:
-                bad("PAL line alternation broken at clock %d (lines since the last burst %d)" % (f, k - last_k))
-        last_sign, last_k = sign, k
     else:
         sign, want = 1, 180.0
+    theta = (psi - want) % 360                           # the phase of the carrier's U axis against the origin
+    if thetas:
+        d_ = (theta - thetas[-1] + 180) % 360 - 180
+        ephase_b.append(d_)
+    thetas.append(theta); ttheta.append(t0)
     eburst.append(Ab - BURST_A)
-    ephase_b.append(((psi - want + 180) % 360) - 180)
     # the picture that follows: bars
     s_ = f + np.flatnonzero(de[f:f + P] == 1)
     if len(s_) == 0: continue
@@ -130,27 +140,28 @@ for k, f in enumerate(fl):
         U = g * 0.492 * 219 / 255 * (b_ - Yf)
         V = g * 0.877 * 219 / 255 * (r_ - Yf)
         i0 = s + 160 * j + LAT + 50; i1 = s + 160 * j + LAT + 130
-        a2, b2, rms2 = fit(i0, i1, t0)
+        a2, b2, rms2 = fit(i0, i1, 0)
         A2 = np.hypot(a2, b2)
         Aexp = np.hypot(U, V)
         eamp.append(A2 - Aexp)
         key = (int(r_), int(g_), int(b_))
-        # expected components: a = U, b = sign * V
+        # expected components: a = U, b = sign * V, on the carrier this line's burst shows
         va, vb = U, sign * V
         if Aexp > 15:
-            ph = np.degrees(np.arctan2(b2, a2) - np.arctan2(vb, va))
+            ph = np.degrees(np.arctan2(b2, a2) - np.arctan2(vb, va)) - theta
             ph = (ph + 180) % 360 - 180
-            # relative to the measured burst too
-            rel = ((np.degrees(np.arctan2(b2, a2)) - psi) - (np.degrees(np.arctan2(vb, va)) - want) + 180) % 360 - 180
             eph.append(ph)
-            bar_err.setdefault(key, []).append((A2 - Aexp, ph, rel, Aexp, np.degrees(np.arctan2(V, U)) % 360))
+            bar_err.setdefault(key, []).append((A2 - Aexp, ph, Aexp, np.degrees(np.arctan2(V, U)) % 360))
         else:
             white_black.append(A2)
 print("bursts: %d lines with, %d lines without (vs high)" % (nburst, nnone))
-print("burst amplitude error: max %.2f codes (nominal %.1f), phase error: max %.2f deg, start t0%+d..%+d, length %d..%d samples, fit rms %.2f" % (
-    np.abs(eburst).max(), BURST_A, np.abs(ephase_b).max(), min(epos), max(epos), min(elen), max(elen), rms_b))
+freq_err = np.polyfit(np.array(ttheta, dtype=float) / CLK, np.degrees(np.unwrap(np.radians(thetas))), 1)[0] / 360
+print("burst amplitude error: max %.2f codes (nominal %.1f), start t0%+d..%+d, length %d..%d samples, fit rms %.2f" % (
+    np.abs(eburst).max(), BURST_A, min(epos), max(epos), min(elen), max(elen), rms_b))
+print("subcarrier continuity: burst phase step line to line max %.2f deg, frequency error %.2f Hz" % (np.abs(ephase_b).max(), freq_err))
 if np.abs(eburst).max() > 1.5: bad("burst amplitude")
-if np.abs(ephase_b).max() > 6: bad("burst phase")
+if np.abs(ephase_b).max() > 3: bad("subcarrier is not continuous from line to line")
+if abs(freq_err) > 5: bad("subcarrier frequency")
 nvs = int(((vs_rise > fl[0]) & (vs_rise < fl[-1])).sum())
 if nnone != 8 * nvs: bad("lines without burst %d, expected %d (vs is high for 8 lines in each of %d fields)" % (nnone, 8 * nvs, nvs))
 print("colour bars (NTSC phase of U,V against the burst; amplitude in codes):")
@@ -159,8 +170,8 @@ names = {(255,255,255):"white", (255,255,0):"yellow", (0,255,255):"cyan", (0,255
          (191,0,191):"magenta 75%", (191,0,0):"red 75%", (0,0,191):"blue 75%"}
 for key, v in sorted(bar_err.items()):
     v = np.array(v)
-    print("  %-12s expected amplitude %6.2f at %6.1f deg (against +U); error: amplitude %+5.2f max %.2f, phase vs model %+5.2f max %.2f, vs burst max %.2f deg" % (
-        names.get(key, str(key)), v[0, 3], v[0, 4], v[:, 0].mean(), np.abs(v[:, 0]).max(), v[:, 1].mean(), np.abs(v[:, 1]).max(), np.abs(v[:, 2]).max()))
+    print("  %-12s expected amplitude %6.2f at %6.1f deg (against +U); error: amplitude %+5.2f max %.2f, phase vs burst %+5.2f max %.2f deg" % (
+        names.get(key, str(key)), v[0, 2], v[0, 3], v[:, 0].mean(), np.abs(v[:, 0]).max(), v[:, 1].mean(), np.abs(v[:, 1]).max()))
 ea = np.abs(eamp); ep = np.abs(eph)
 print("all bars: amplitude error max %.2f codes, phase error max %.2f deg; white / black / grey bars residual chroma max %.2f" % (
     ea.max(), ep.max(), max(white_black)))
