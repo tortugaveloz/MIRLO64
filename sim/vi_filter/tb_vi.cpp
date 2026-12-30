@@ -20,6 +20,7 @@
 //   TB_PX32=1: a 32-bit picture (VI_STATUS type 3, vi_px32): RGBA8888, a pixel a word, the coverage in the alpha byte's
 //   top three bits, a row twice the words. The scan-out shows it as the 16-bit picture of each channel's top five bits
 //   and that coverage (rtl/soc/n64_video.sv): the model is the 16-bit one on that picture, made from the 32-bit buffer.
+//   TB_SMOOTH=1: Smooth 2x (vi_smooth), a midpoint on the first copy of each doubled pixel with a visible predecessor.
 //   TB_DEBLUR=1: the core's "Deblur" (vi_deblur): the anti-alias and divot filters are bypassed (every pixel is taken as complete);
 //   the dedither stays as the game asked. TB_OUT32=1: the core's "32-bit" output (vi_out32): no dedither; a 16-bit picture's channels
 //   taken to the full range (v + (v >> 5), white 255); a 32-bit picture (TB_PX32) keeps the low three bits of each channel, in the
@@ -219,12 +220,15 @@ int main(int argc, char **argv)
     auto env = [](const char *n, unsigned &v, int base) { if (const char *e = getenv(n)) v = (unsigned)strtoul(e, 0, base); };
     env("TB_XS", XS, 16); env("TB_YS", YS, 16); env("TB_PX0", PX0, 10); env("TB_PW", PW, 10); env("TB_Y0", Y0, 10); env("TB_ROWS", R, 10);
     env("TB_CROPV", CV, 10); env("TB_CROPR", CR, 10); env("TB_CROPL", CL, 10);
+    // A right crop at least as wide as the picture blanks the entire window.
+    const int crop_right = (int)PW - 2 * (int)CR;
     dedither = argc > 5 ? atoi(argv[5]) : 0;
     if (const char *e = getenv("TB_LOAD")) LOAD = (unsigned)atoi(e);
     if (const char *e = getenv("TB_RDY")) RDY = (unsigned)atoi(e);
     px32 = getenv("TB_PX32") && atoi(getenv("TB_PX32"));
     deblur = getenv("TB_DEBLUR") && atoi(getenv("TB_DEBLUR"));
     out32 = getenv("TB_OUT32") && atoi(getenv("TB_OUT32"));
+    const bool smooth = getenv("TB_SMOOTH") && atoi(getenv("TB_SMOOTH"));
     shadow = out32 && !px32 && !wov;           // (the scan-out reads the shadow plane for every such picture; TB_SHADOW fills it)
     const bool shfill = getenv("TB_SHADOW") && atoi(getenv("TB_SHADOW"));
     rng = seed * 2654435761u + 7;
@@ -262,7 +266,8 @@ int main(int argc, char **argv)
     }
     t = new Vn64_video;
     t->rst = 1; t->rst_vid = 1; t->enable = 1; t->vi_origin = 0; t->vi_il = ser; t->vi_width = WB; t->vi_black = 0; t->vi_px32 = px32;
-    t->gamma = 0; t->vi_aa = 1; t->vi_divot = divot; t->vi_dedither = dedither; t->vi_deblur = deblur; t->vi_out32 = out32; t->crop_v = CV; t->crop_r = CR; t->crop_l = CL; t->vi_lines = 240;
+    t->gamma = 0; t->vi_aa = 1; t->vi_divot = divot; t->vi_dedither = dedither; t->vi_deblur = deblur; t->vi_out32 = out32; t->vi_smooth = smooth;
+    t->crop_v = CV; t->crop_r = CR; t->crop_l = CL; t->vi_lines = 240;
     t->vi_px0 = PX0; t->vi_pw = PW; t->vi_y0 = Y0; t->vi_rows = R == 240 ? 0 : R; t->vi_xs = XS; t->vi_ys = YS; t->vi_nw = NW;
     t->osd_en = 0; t->fps_en = 0; t->vi_pal = seq.empty() ? pal0 : 0;
     for (int i = 0; i < 200; i++) tick();
@@ -339,9 +344,13 @@ int main(int argc, char **argv)
                     for (unsigned x = 0; x < 640; x++) {
                         const int i = (int)x - (int)PX0;
                         const bool inw = j >= 0 && j < (int)R * WV && i >= 0 && i < (int)PW;
-                        const bool crop = blanked || !inw || (unsigned)j < CV * WV || (unsigned)j >= (R - CV) * WV || (unsigned)i >= PW - 2 * CR || (unsigned)i < 2 * CL;
+                        const bool crop = blanked || !inw || (unsigned)j < CV * WV || (unsigned)j >= (R - CV) * WV || i >= crop_right || (unsigned)i < 2 * CL;
                         int gr = rows[ys][3 * x], gg = rows[ys][3 * x + 1], gb = rows[ys][3 * x + 2];
                         P6 e = crop ? P6{ 0, 0, 0 } : model((int)((unsigned)i * XS >> 10), j, divot && !nofilt);
+                        if (!crop && smooth && !wov && XS == 0x200 && !(i & 1) && (unsigned)i > 2 * CL) {
+                            P6 l = model(i / 2 - 1, j, divot && !nofilt);
+                            e = P6{ (l.r + e.r + 1) / 2, (l.g + e.g + 1) / 2, (l.b + e.b + 1) / 2 };
+                        }
                         if (!crop && frames == 3 && ((e.r & 7) != 0 || (e.g & 7) != 0 || (e.b & 7) != 0 || true)) changed += (e.r != ch(pxv((int)((unsigned)i * XS >> 10), frow(j)), 0) << 3);
                         if (gr != e.r || gg != e.g || gb != e.b) {
                             if (errs < 10) printf("[frame %d] (%u,%u) window (%d,%d): pads %d %d %d, model %d %d %d\n", frames, x, ys, i, j, gr, gg, gb, e.r, e.g, e.b);

@@ -1,9 +1,12 @@
-# The video settings: 32-bit and Deblur
+# Video settings
 
-One entry of the core's menu, "Video settings", with four choices: **Default**, **32-bit color**, **Deblur** and **32-bit color + Deblur**.
-The default is the console's picture, bit for bit what the core showed before the entry existed. The entry is
-`interact.json` field 17 (`0x1000_0144`, `INTERACT2[9:5]`): bit 0 is the 32-bit output, bit 1 Deblur. A change takes
-effect at once, no restart.
+Use **Video settings** in the core menu to select **Default** or any combination of **32-bit color**,
+**Deblur** and **Smooth 2x**. Default keeps the original picture. The first four choices and their saved
+values are unchanged.
+
+The entry is `interact.json` field 17 (`0x1000_0144`, `INTERACT2[9:5]`). Bit 0 selects 32-bit output,
+bit 1 selects Deblur and bit 2 selects Smooth 2x. The first two take effect immediately. Smooth 2x
+updates during vertical sync so a change does not split a visible line. No restart is needed.
 
 ## What the console's picture is made of
 
@@ -17,8 +20,8 @@ of the video signal:
    pixel goes through the **dither filter** (`VI_CTRL` bit 16): +1 or -1 for each of the eight neighbours above or below
    it, which undoes the dither's pattern. Without the filter a five-bit channel is shown as `c << 3` (white is 248,
    as on the console).
-3. The picture is scaled by the VI's window and steps, **to the nearest pixel and row**: there is no interpolation in
-   this scan-out, so the scale adds no blur of its own. The Pocket's scaler works after it and is not the core's.
+3. The VI's window and steps select the nearest pixel and row. **Smooth 2x** can then interpolate
+   horizontally when a pixel is repeated twice. The Pocket's own scaler works after this.
 
 ## 32-bit
 
@@ -143,9 +146,8 @@ What it cannot do:
 
 ## Deblur
 
-What it does: the VI's **anti-alias and divot filters are bypassed**. Every pixel is shown as the game drew it, an
-edge pixel (partial coverage) at the colour it holds, not blended with its neighbours. The filters are the only thing in
-the scan-out that mixes a pixel with its neighbours across the picture's edges; the scale does not (above).
+Deblur bypasses the VI's **anti-alias and divot filters**. An edge pixel with partial coverage keeps its
+own colour through these stages. Smooth 2x can still average horizontal neighbours at the output.
 
 What it does not do:
 
@@ -156,7 +158,30 @@ What it does not do:
 * The Pocket's own scaler (the 640 x 240 slot to its screen) is not the core's; its softness is not touched.
 * A picture 512 pixels wide or more already has the filters off.
 
+## Smooth 2x
+
+Try this for visible steps along diagonals in a 320-wide picture. Thin text and vertical stripes can
+lose contrast. Leave Smooth 2x off if you prefer sharp pixel boundaries.
+
+The VI normally sends `A A B B` for adjacent framebuffer pixels A and B shown twice each.
+Smooth 2x sends `A A M B`, where each channel of M is `(A + B + 1) >> 1` after the other filters
+and gamma. Black followed by white gives 0, 0, 128, 255. The next pair uses B and the next
+original colour. The average never feeds another average. This places a transition half an output
+pixel later. The first visible pair stays intact at a window or crop edge.
+
+When Crop Right removes an entire narrow picture, the VI now keeps it blank
+with every setting. Before this fix the right edge could wrap around and
+expose pixels outside the window.
+
+Only progressive output with an exact 0.5 horizontal step (`VI_X_SCALE` 0x200) is eligible.
+Other steps and woven pictures keep their original samples. The filter does not change the
+framebuffer, fetch more data, double rendering resolution or change game speed.
+
 ## Verification
+
+* The `TB_SMOOTH=1` cases in `sim/vi_filter/regress.sh` compare the output against an independent
+  calculation from the two filtered input pixels. They include an offset window, cropping, blanking,
+  PAL, 32-bit colour, Deblur, SDRAM traffic, a fractional step, a full-width picture and a woven picture.
 
 * `sim/vi_filter/regress.sh`: the scan-out against the model (`tb_vi.cpp`; `TB_DEBLUR=1`, `TB_OUT32=1`, with `TB_PX32=1`
   for a 32-bit picture, `TB_SHADOW=1` for a shadow plane filled with bytes that are the pixels' for 70 % and noise for
