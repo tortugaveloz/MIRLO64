@@ -461,16 +461,23 @@ class Test:
         if not d[0].startswith('ok 1 bad 3 ') or d[-2] != 'swap sticks on on on on':
             self.fail('HAND swap sticks: the lines not understood are counted: %r %r, by hand "ok 1 bad 3", all on' % (d[0], d[-2]))
         self.count('by hand', 1)
-        # an N64-shaped pad without sticks: the page's example gives C-Left and C-Right L and R
-        n64ex = re.search(r'\*\*An N64-shaped controller without sticks\*\*.*?```\n(.*?)```', DOC, re.S).group(1)
-        self.hand('page example: an N64-shaped pad without sticks', ('[dock]\nstick = L stick\nc buttons = R stick\nZ = ZL\nC-Up = none\n' + n64ex, None), [
-            (2, T3 | b('L1'), CENTRE, 0, 0, N['CLEFT'], 0, 0),                        # player 3: L is C-Left
+        # an N64-shaped pad without sticks: the page's two examples, default.pad's "sticks = off" and a game's [dock no sticks] with C-Left and C-Right on L and R
+        n64ex = re.findall(r'```\n(.*?)```', re.search(r'\*\*An N64-shaped controller without sticks\*\*.*?### ', DOC, re.S).group(0), re.S)
+        if len(n64ex) != 2: self.fail('HAND page example: an N64-shaped pad without sticks: two examples, not %d' % len(n64ex))
+        self.hand('page example: an N64-shaped pad without sticks', ('[dock]\nstick = L stick\nc buttons = R stick\nZ = ZL\nC-Up = none\n' + n64ex[0], n64ex[1]), [
+            (2, T3 | b('L1'), CENTRE, 0, 0, N['CLEFT'], 0, 0),                        # player 3 (sticks off): L is C-Left
             (2, T3 | b('R1'), CENTRE, 0, 0, N['CRIGHT'], 0, 0),                       # R is C-Right
             (2, T3 | b('R2'), CENTRE, 0, 0, N['CUP'], 0, 0),                          # ZR C-Up (the rule), Select C-Down
             (2, T3 | b('select'), CENTRE, 0, 0, N['CDOWN'], 0, 0),
             (2, T3 | b('Y'), CENTRE, 0, 0, 0, 0, 0),                                  # Y and X nothing
             (2, T3 | b('left'), CENTRE, 0, 0, 0, -80, 0),                             # the D-pad the joystick
-            (0, T3 | b('L1'), CENTRE, 0, 0, 0, 0, 0),                                 # player 1: L1 nothing (Z on ZL, L not on it)
+            (1, T2 | b('L1'), 0, 0, 0, N['CLEFT'], 0, 0),                             # player 2, a type 2 pad sending no stick bytes: the same
+            (0, T3 | b('L1'), CENTRE, 0, 0, 0, 0, 0),                                 # player 1, with sticks: L1 nothing (Z on ZL, L not on it)
+            (0, T3 | b('R1'), CENTRE, 0, 0, N['R'], 0, 0),                            # and R is R: the game's section is not for it
+        ])
+        self.hand('page example: default.pad\'s "sticks = off" alone', ('[dock]\nstick = L stick\nc buttons = R stick\nZ = ZL\nC-Up = none\n' + n64ex[0], None), [
+            (2, T3 | b('R1'), CENTRE, 0, 0, N['R'], 0, 0),                            # player 3: R is still R in every game without a file
+            (2, T3 | b('L1'), CENTRE, 0, 0, 0, 0, 0),
         ])
         # review 2, LOW: a number with a sign, or two numbers, is not understood (it was read as 70 and 15); "070" is 70, "75" is too much. Each player's
         # dead zone is worked out here by hand as the menu's value the line stands for, and the mapping is then pad_test.spec's with that value

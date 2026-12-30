@@ -206,13 +206,21 @@ Z = ZL
 
 **An N64-shaped controller without sticks** (an 8BitDo 64 over USB) has no Y or X, the keys the rule gives C-Left and C-Right, and only eight keys (A, B,
 L, R, ZL, ZR, Select, Start) for the Nintendo 64's ten buttons, with its D-pad as the joystick. So in most layouts C-Left and C-Right, and any button a layout
-puts on Y or X, cannot be pressed on it. Give the buttons the game needs keys in its player's section, from buttons the game does not use. In `default.pad`
-this beats the database's line; a game's own file beats it, so put it there for a game that has one.
+puts on Y or X, cannot be pressed on it. No layout fixes this for every game: a key given to C-Left is taken from a button some other game needs (R is the shield,
+the camera or the hop in many games). So in `default.pad` give such a controller only `sticks = off`:
 
 ```
-# default.pad: player 3 has an 8BitDo 64 over USB; for games that use neither L nor R
+# default.pad: player 3 has an 8BitDo 64 over USB
 [p3]
 sticks = off
+```
+
+and choose, game by game, which buttons to give up, in that game's own file. Its `[dock no sticks]` is only for controllers without sticks, and a game's file
+beats `default.pad` and the database:
+
+```
+# A game's file, for a game that uses neither L nor R: C-Left and C-Right on L and R, without sticks only
+[dock no sticks]
 C-Left = L
 C-Right = R
 L = none
@@ -228,6 +236,8 @@ sticks the wrong way round on it. Give its player:
   files, the database and the menu), **Stick**, **C buttons** and **D-pad** set to the L stick read the R stick, and the reverse, so the layout works as
   written. `swap sticks = on` alone is a profile for that player's Dock controller (the swap and nothing else). A controller without sticks has nothing to
   swap.
+* Not checked on hardware: if the Dock also sends an Xbox controller's left stick as its D-pad, then where a layout has **D-pad** set to the D-pad, moving
+  that stick presses the Nintendo 64's D-pad too.
 
 ```
 # default.pad: player 2 has an Xbox controller
