@@ -322,11 +322,11 @@ extern u64 n64rt_picker_cycles;
 void n64rt_os_count_rewind(u64 cycles);
 /* the GameShark picker (n64rt_gspick.c): the ROM's first 0x40 bytes, a .z64's; returns when the game is to start */
 void n64rt_gspick(const u8 *head);
-/* the controller profiles (n64rt_padfile.c, n64rt_padprof.h): read at the game's start; a controller's (0 .. 3, its key word), 0 with none */
+/* the controller profiles (n64rt_padfile.c, n64rt_padprof.h): read at the game's start; a controller's (0 .. 3, its key and stick words), 0 with none */
 void n64rt_padfile_load(void);
 extern u64 n64rt_padfile_cycles;            /* (the time it took: the boot takes it out of Count, as the picker's) */
 struct n64rt_padeff_s;
-const struct n64rt_padeff_s *n64rt_padfile_eff(int index, u32 k);
+const struct n64rt_padeff_s *n64rt_padfile_eff(int index, u32 k, u32 j);
 void n64rt_cheat_field(void);
 u32  n64rt_slot_size(u32 slot, u32 want);  /* a data slot's file size in the core's table (0: no file); want != 0 sets it (n64rt_pak.c) */
 /* the Transfer Paks (SD)' Game Boy cartridges, n = 0 (controller 1's) and 1 (controller 2's), each made of a data.json ROM slot and the Game Boy game's own save file (n64rt_gbvirt.c) */

@@ -11,10 +11,14 @@ build of n64rt_padprof.h and n64rt_pad.h, which padprof_test.py checks against t
   run E  no POCKET_FS: the bench's empty card (tb_soc) answers "not there" at once, so a bench with no card does not wait (a short run, no controllers)
   run Q  no POCKET_FS and POCKET_SILENT: a Pocket that never answers -- one command, its 0.5 s, no other; no profile; the game starts (no controllers)
   run R  run P's files and "Restart Game" (INTERACT_AT) at field 25: both files are read again at the restart, and the game starts again (no controllers)
+  run S  the Dock styles: four Dock pads (types 3, 3, 2, 3), players 1 and 3 n64 by default.pad's [p1] and [p3], player 3 modern again by the game's [p3],
+         player 2 no style, player 4's sticks off (a USB pad's stick bytes, not read), player 3's type 2 pad sending no stick bytes for a while;
+         [dock], [dock n64], [dock modern] and [dock no sticks] each giving what it should to whom, and a C button on a stick only given a key without sticks
 BASE=<v1.0.2's n64rt.bin>: also v1.0.2 with and without POCKET_FS (short runs), for the time the start takes: the boot's last line (the bench's UTRACE: the
 cycle of each byte the program prints) and the game's age (the CPU's Count when padprof_rom starts) of each runtime are printed and compared.
 
-NOSIM=1: the checks only, on the runs an earlier call left in <out dir>. Slow: N, P and M are some 80 Mcycles of the SoC each; all run in parallel."""
+RUNS=S,N (say): those runs only, and the checks that need no other. NOSIM=1: the checks only, on the runs an earlier call left in <out dir>. Slow: N, P,
+M and S are some 60 to 80 Mcycles of the SoC each; all run in parallel."""
 import os, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
@@ -77,16 +81,57 @@ STATES = [  # one controller pressed at a time
     (2, T2 | k('L2'), C), (2, T2, joy(0xC0, 0x40, 0x80, 0x80)), (2, T2 | k('left'), 0), (2, T2 | k('up'), C),
     (3, T3 | k('R1', 'A'), joy(0x80, 0x10, 0x80, 0x80)), (3, T3 | k('select', 'R2'), C),
 ]
+# run S: every pad in the Dock, player 3's without analog; player 1 an 8BitDo 64 (n64), 2 no style ([dock] alone), 3 n64 in default.pad but modern for this
+# game, 4 a pad on USB whose sticks are off (its X byte at rest 0x03, as the Dock sends it: not read): C-Down, on the right stick only, then on Select
+STYLE_DEFAULT = '''[p1]
+dock style = n64
+[p3]
+dock style = n64
+[p4]
+sticks = off
+[dock]
+stick = L stick
+c buttons = R stick
+C-Down = none
+[dock n64]
+Z = ZL
+L = L
+d-pad = D-pad
+[dock modern]
+Z = ZL, ZR
+C-Up = none
+[dock no sticks]
+Z = ZL, R
+[pocket]
+dock style = modern
+'''
+STYLE_GAME = '''[p3]
+dock style = modern
+[dock n64]
+start macro = none
+'''
+STATES_S = [
+    (0, T3 | k('L2'), C), (0, T3 | k('L1'), C), (0, T3 | k('up'), C), (0, T3 | k('R2'), C), (0, T3 | k('select', 'R2'), C), (0, T3, joy(0x80, 0x80, 0x80, 0x00)),
+    (1, T3 | k('L2'), C), (1, T3 | k('R2'), C), (1, T3 | k('up'), C), (1, T3 | k('select', 'R2'), C), (1, T3, joy(0xA8, 0x80, 0x80, 0x80)),
+    (1, T3 | k('select'), C), (1, T3, joy(0x80, 0x80, 0x80, 0xFF)),
+    (2, T2 | k('R2'), C), (2, T2 | k('L1'), C), (2, T2 | k('left'), 0), (2, T2 | k('select'), 0), (2, T2 | k('R2'), 0), (2, T2 | k('select'), C),
+    (3, T3 | k('R2'), joy(0x03, 0x80, 0x03, 0x80)), (3, T3 | k('L1'), joy(0x03, 0x80, 0x03, 0x80)), (3, T3, joy(0x03, 0x80, 0xFF, 0x80)),
+    (3, T3 | k('left'), joy(0x03, 0x80, 0x03, 0x80)), (3, T3, joy(0xC3, 0x10, 0x03, 0x80)), (3, T3 | k('select'), joy(0x03, 0x80, 0x03, 0x80)),
+    (3, T3 | k('R1'), joy(0x03, 0x80, 0x03, 0x80)),
+]
+REST_S = {0: T3, 1: T3, 2: T2, 3: T3}
+REST_JOY_S = {0: C, 1: C, 2: C, 3: joy(0x03, 0x80, 0x03, 0x80)}
 FIRST, HOLD, GAP = 30, 1, 1               # (the game polls well before field 30: the states from 30, each held a field (some 8 reads), one at rest after)
 REST = {0: T1, 1: T3, 2: T2, 3: T3}       # (a pad at rest: its type, no key, the sticks centred -- the Pocket's controller has no stick bytes)
 REST_JOY = {0: 0, 1: C, 2: C, 3: C}
 DUMP_WORDS = 1024                          # (padprof_rom's log, and its word 1020: the Count at the game's start)
 
-def pad_env():
+def pad_env(states=STATES, rest=REST, rest_joy=REST_JOY):
     env = {}
     segs = {p: [] for p in range(4)}
     f = 0
-    for i, (pl, keys, j) in enumerate(STATES):
+    REST, REST_JOY = rest, rest_joy
+    for i, (pl, keys, j) in enumerate(states):
         a = FIRST + i * (HOLD + GAP)
         for p in range(4):
             if p == pl: segs[p].append('%d-%d:%x/%x' % (a, a + HOLD - 1, keys, j))
@@ -104,12 +149,12 @@ def host(profiles, cases, s0, s1):
                          capture_output=True, text=True, check=True).stdout.split()
     return [int(out[3 * i], 16) << 16 | (int(out[3 * i + 1]) & 255) << 8 | (int(out[3 * i + 2]) & 255) for i in range(len(cases))]
 
-def expected(profiles, s0, s1):
+def expected(profiles, s0, s1, states=STATES, rest_k=REST, rest_joy=REST_JOY):
     """the four controllers' words in each state and at rest, deduplicated as the game logs them"""
     seq = []
-    rest = host(profiles, [(p, REST[p], REST_JOY[p]) for p in range(4)], s0, s1)
+    rest = host(profiles, [(p, rest_k[p], rest_joy[p]) for p in range(4)], s0, s1)
     seq.append(tuple(rest))
-    for pl, keys, j in STATES:
+    for pl, keys, j in states:
         st = list(rest)
         st[pl] = host(profiles, [(pl, keys, j)], s0, s1)[0]
         for s in (tuple(st), tuple(rest)):
@@ -130,7 +175,7 @@ def boot_line(text):
         if out.endswith('\n') and 'osTvType' in out[out.rfind('\n', 0, len(out) - 1) + 1:]: return int(m.group(1))
     return None
 
-def run(name, rt, files, fs=True, pads=True, mcyc=None, extra=None):
+def run(name, rt, files, fs=True, pads=True, mcyc=None, extra=None, styles=False):
     d = os.path.join(OUT, name)
     nosim = os.environ.get('NOSIM') and os.path.exists(os.path.join(d, 'run.log'))     # (NOSIM=1: the checks again, on the runs an earlier call left)
     if not nosim: shutil.rmtree(d, ignore_errors=True)
@@ -143,7 +188,8 @@ def run(name, rt, files, fs=True, pads=True, mcyc=None, extra=None):
         open(f, 'w', newline='').write(text)
         prof['default' if rel.endswith('default.pad') else 'game'] = f
     prof_args = (['-G', prof['game']] if 'game' in prof else []) + ([prof['default']] if 'default' in prof else [])
-    pe, last = pad_env()
+    pads_of = (STATES_S, REST_S, REST_JOY_S) if styles else (STATES, REST, REST_JOY)
+    pe, last = pad_env(*pads_of)
     env = dict(os.environ, ROM=ROM, INTERACT=','.join('0x%08X:%d' % kv for kv in MENU.items()), DUMP='0x43B00000,%d' % DUMP_WORDS, UTRACE='4000')
     env.pop('POCKET_FS', None); env.pop('BASE', None)
     if fs: env['POCKET_FS'] = pfs
@@ -158,11 +204,12 @@ def run(name, rt, files, fs=True, pads=True, mcyc=None, extra=None):
     n = words.get(0x43B00000, 0)
     logged = [tuple(words[0x43B00004 + 16 * i + 4 * c] for c in range(4)) for i in range(n)]
     s0, s1 = menu_words()
-    want = expected(prof_args, s0, s1) if pads else None
+    want = expected(prof_args, s0, s1, *pads_of) if pads else None
     out = printed(text)
     r = dict(name=name, text=text, logged=logged, want=want, ok=logged == want if pads else n > 0,
              cmds=re.findall(r'\[pocket: (OPENFILE slot \d+ \S+ flags \d+ -> -?\d+|GETFILE slot \d+ -> [^\]\s]*|READ slot \d+ \S+: \d+ bytes)', text),
              used=re.findall(r'n64rt: controller profile (\S+): (\d+) bytes, (\d+) lines used, (\d+) not understood', out),
+             styles=re.findall(r'n64rt: controller profiles: Dock style p1 ([^,\n]+), p2 ([^,\n]+), p3 ([^,\n]+), p4 ([^,\n]+)\n', out),
              big=re.findall(r'n64rt: controller profile (\S+): (\d+) bytes, more than 16384: not used', out),
              err='[pocket: ERROR' in text, boot=boot_line(text), count=words.get(0x43B00000 + 4 * 1020))
     print('run %s: %d states logged%s: %s; commands %s; read %s; boot %s cycles, Count at the game\'s start %s' % (
@@ -181,38 +228,50 @@ jobs = {
     'Q': (RT, [], dict(fs=False, pads=False, mcyc=60, extra=dict(POCKET_SILENT='1'))),     # (v1.0.2 is in the game by some 20 Mcycles; no answer adds 0.5 s, 31 Mcycles)
     'R': (RT, [('Assets/n64/common/default.pad', DEFAULT_PAD), ('Saves/n64/common/padprof_rom.pad', GAME_PAD)],
           dict(pads=False, mcyc=60, extra=dict(INTERACT_AT='25:0x10000130:1'))),     # (the game is in by field 21; the restarted one by some 20 fields later)
+    'S': (RT, [('Assets/n64/common/default.pad', STYLE_DEFAULT), ('Saves/n64/common/padprof_rom.pad', STYLE_GAME)], dict(styles=True)),
 }
 if BASE:
     jobs['BN'] = (BASE, [], dict(pads=False, mcyc=25))
     jobs['BQ'] = (BASE, [], dict(fs=False, pads=False, mcyc=25))
+if os.environ.get('RUNS'): jobs = {n: j for n, j in jobs.items() if n in os.environ['RUNS'].split(',')}
 with ThreadPoolExecutor(len(jobs)) as ex:
     fut = {n: ex.submit(run, n, j[0], j[1], **(j[2] if len(j) > 2 else {})) for n, j in jobs.items()}
     res = {n: f.result() for n, f in fut.items()}
-N, P, M, E, Q, R_ = res['N'], res['P'], res['M'], res['E'], res['Q'], res['R']
 op = lambda r: [c for c in r['cmds'] if not c.startswith('READ')]
-checks = [
-    ('N: two opens in slot 10, not there (3), the ROM\'s path between them; nothing read', op(N) == [
-        'OPENFILE slot %d /Assets/n64/common/default.pad flags 0 -> 3' % SLOT, 'GETFILE slot 0 -> /Assets/n64/common/padprof_rom.z64',
-        'OPENFILE slot %d /Saves/n64/common/padprof_rom.pad flags 0 -> 3' % SLOT] and not N['used'] and not N['err']),
-    ('P: both files read, the game\'s after default.pad\'s, one line not understood', [u[0] for u in P['used']] == [
+NONE3 = ['OPENFILE slot %d /Assets/n64/common/default.pad flags 0 -> 3' % SLOT, 'GETFILE slot 0 -> /Assets/n64/common/padprof_rom.z64',
+         'OPENFILE slot %d /Saves/n64/common/padprof_rom.pad flags 0 -> 3' % SLOT]
+checks = [   # (what, the runs it needs, the check)
+    ('N: two opens in slot 10, not there (3), the ROM\'s path between them; nothing read', 'N',
+     lambda N: op(N) == NONE3 and not N['used'] and not N['err']),
+    ('P: both files read, the game\'s after default.pad\'s, one line not understood', 'P', lambda P: [u[0] for u in P['used']] == [
         '/Assets/n64/common/default.pad', '/Saves/n64/common/padprof_rom.pad'] and P['used'][1][3] == '1' and not P['err']),
-    ('M: default.pad of 72 KiB opened but not read or used, no framework error; the game\'s file read',
-     [b[0] for b in M['big']] == ['/Assets/n64/common/default.pad'] and [u[0] for u in M['used']] == ['/Saves/n64/common/padprof_rom.pad']
+    ('M: default.pad of 72 KiB opened but not read or used, no framework error; the game\'s file read', 'M',
+     lambda M: [b[0] for b in M['big']] == ['/Assets/n64/common/default.pad'] and [u[0] for u in M['used']] == ['/Saves/n64/common/padprof_rom.pad']
      and not M['err'] and not any('default.pad' in c for c in M['cmds'] if c.startswith('READ'))),
-    ('E: no card: the same three commands, answered at once (the empty card); no profile; the game starts', op(E) == op(N) and E['ok'] and not E['used']
-     and E['boot'] is not None and N['boot'] is not None and abs(E['boot'] - N['boot']) < 100000),
-    ('Q: no Pocket: no profile, the game starts', Q['ok'] and not Q['used']),
-    ('R: Restart Game: both files read at the start and again at the restart, and the game started again',
-     [u[0] for u in R_['used']] == ['/Assets/n64/common/default.pad', '/Saves/n64/common/padprof_rom.pad'] * 2 and R_['ok'] and not R_['err']
+    ('E: no card: the same three commands, answered at once (the empty card); no profile; the game starts', 'EN', lambda E, N: op(E) == NONE3 and E['ok']
+     and not E['used'] and E['boot'] is not None and N['boot'] is not None and abs(E['boot'] - N['boot']) < 100000),
+    ('Q: no Pocket: no profile, the game starts', 'Q', lambda Q: Q['ok'] and not Q['used']),
+    ('R: Restart Game: both files read at the start and again at the restart, and the game started again', 'R',
+     lambda R_: [u[0] for u in R_['used']] == ['/Assets/n64/common/default.pad', '/Saves/n64/common/padprof_rom.pad'] * 2 and R_['ok'] and not R_['err']
      and printed(R_['text']).count('osTvType') == 2),
-    ('N, P, M: the controllers as padprof_host says', N['ok'] and P['ok'] and M['ok']),
+    ('S: Dock styles: both files read, every line understood but default.pad\'s [pocket] "dock style"; p1 n64, p2 none, p3 modern (the game\'s [p3] over default.pad\'s), p4\'s sticks off',
+     'S', lambda S: [(u[0], u[3]) for u in S['used']] == [('/Assets/n64/common/default.pad', '1'), ('/Saves/n64/common/padprof_rom.pad', '0')]
+     and S['styles'] == [('n64', 'none', 'modern', 'none (sticks off)')] and not S['err']),
+    ('N, P, M: the controllers as padprof_host says', 'NPM', lambda N, P, M: N['ok'] and P['ok'] and M['ok']),
+    ('S: the four Dock pads (types 3, 3, 2, 3) as padprof_host says', 'S', lambda S: S['ok']),
 ]
-if BASE:
+if BASE and 'BN' in res and 'BQ' in res:
     BN, BQ = res['BN'], res['BQ']
-    for a, b_, what in ((N, BN, 'with a Pocket that answers (no file)'), (E, BQ, 'with the bench\'s empty card'), (Q, BQ, 'with no Pocket')):
-        if a['boot'] and b_['boot']:
+    for a, b_, what in (('N', BN, 'with a Pocket that answers (no file)'), ('E', BQ, 'with the bench\'s empty card'), ('Q', BQ, 'with no Pocket')):
+        a = res.get(a)
+        if a and a['boot'] and b_['boot']:
             print('the start %s: %d cycles more than v1.0.2 to the boot\'s last line; the game\'s Count at its start %+d against v1.0.2\'s' % (
                 what, a['boot'] - b_['boot'], (a['count'] or 0) - (b_['count'] or 0)))
-    checks.append(('v1.0.2: the runs started the game', BN['ok'] and BQ['ok']))
-for what, good in checks: print('%s %s' % ('PASS' if good else 'FAIL', what))
-sys.exit(0 if all(g for _, g in checks) else 1)
+    checks.append(('v1.0.2: the runs started the game', ['BN', 'BQ'], lambda BN, BQ: BN['ok'] and BQ['ok']))
+done = []
+for what, needs, fn in checks:
+    if all(n in res for n in needs):
+        good = bool(fn(*(res[n] for n in needs)))
+        done.append(good)
+        print('%s %s' % ('PASS' if good else 'FAIL', what))
+sys.exit(0 if done and all(done) else 1)

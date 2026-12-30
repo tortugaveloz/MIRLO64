@@ -5,8 +5,19 @@
  * The file: lines of `name = value`, `[section]` headers (a `name = value` may follow on the header's line), `#` or `;` comments; a line ends at LF, CR or
  * CR LF; a UTF-8 byte order mark at the file's start is skipped. In names and in the values that are words, case, spaces, '-' and '_' do not matter ("C-Up",
  * "cup", "c up"). A line with a control character is not understood, nor is a section line that has one (its lines are skipped with it).
- * Sections: [all] (also the lines before any header), [pocket] for the Pocket's own keys (KEY_TYPE 1), [dock] for a Dock pad (KEY_TYPE 2 or 3),
- * [p1] .. [p4] for that player alone; within a file a pad gets [all], then [pocket] or [dock], then its player's, each over the one before.
+ * Sections: [all] (also the lines before any header), [pocket] for the Pocket's own keys (KEY_TYPE 1), [dock] for a Dock pad (KEY_TYPE 2 or 3), then
+ * for a Dock pad at most one of [dock n64], [dock modern] (its player's Dock style) and [dock no sticks] (a pad without sticks), [p1] .. [p4] for that player
+ * alone; within a file a pad gets [all], then [pocket], or [dock] and its variant, then its player's, each over the one before.
+ *
+ * The Dock style: the Dock tells the core no more of a pad than "with sticks" or not (KEY_TYPE 2, 3: APF gives no maker or model), so an N64-shaped pad (the
+ * 8BitDo 64: no X or Y, its Z trigger sent as ZL) and a modern one (A B X Y, L R, ZL ZR, two sticks) look the same; a profile may say which a player has:
+ *   dock style  = n64, modern                             in [all], [dock] or [pN] (the player's over [dock] over [all]); the game's file's over
+ *                                                         default.pad's; none when neither says ([dock] alone)
+ *   sticks      = on, off                                 the same way: off for a pad whose sticks the Dock does not pass (over USB it drops the X axis'
+ *                                                         four high bits, so a stick at rest reads as pushed, and the bytes do not tell such a pad from one
+ *                                                         pushed)
+ * A pad without sticks -- its player's sticks off, or a KEY_TYPE 2 pad sending no stick bytes (0 or all ones, as n64rt_pad_map takes them) -- gets [dock no
+ * sticks] whatever its style, and then (n64rt_padprof_nostick) no setting that reads a stick, and a key for each C button its layout had on a stick only.
  *
  *   N64 button = Pocket keys    A, B, Z, L, R, Start, C-Up, C-Down, C-Left, C-Right = one or more of A, B, X, Y, L, R, ZL, ZR, Select,
  *                               Start (L1, R1, L2, R2 too), separated by ',', or none (alone): the keys that press that button. This is what
@@ -32,17 +43,21 @@
 #include "n64rt_pad.h"
 
 #define PADPROF_NBTN 10             /* A, B, Z, L, R, Start, C-Up, C-Down, C-Left, C-Right */
-#define PADPROF_NSEC 7              /* all, pocket, dock, p1 .. p4 */
+#define PADPROF_NSEC 10             /* all, pocket, dock, p1 .. p4, dock n64, dock modern, dock no sticks */
+#define PADPROF_NKIND 5             /* the kinds of pad a profile is made for: 0 the Pocket's own keys, 1 a Dock pad of no style, 2 of the n64 style, 3 of the
+                                     * modern style, 4 a Dock pad without sticks */
 #define PADPROF_FILE_MAX 0x4000u    /* a file's limit, 16 KiB: a bigger one is not used at all (a profile is a few hundred bytes) */
 typedef struct {
     uint16_t src[PADPROF_NBTN];  /* the keys of each N64 button */
     uint16_t has;                /* which of them the section gives */
     uint32_t m0, v0, m1, v1;     /* the settings it gives: the fields of the two words (mask) and their values */
     uint8_t used;                /* a line of the section was understood */
+    uint8_t style;               /* "dock style =": 0 not given, 1 n64, 2 modern */
+    uint8_t sticks;              /* "sticks =": 0 not given, 1 on, 2 off */
 } n64rt_padsec_t;
 typedef struct { n64rt_padsec_t sec[PADPROF_NSEC]; uint32_t ok, bad; } n64rt_padprof_t;     /* ok, bad: the lines understood and not */
 /* what a pad gets: on = 0, nothing (the core's settings alone, as with no file) */
-typedef struct n64rt_padeff_s { uint16_t src[PADPROF_NBTN]; uint16_t has; uint32_t m0, v0, m1, v1; uint8_t on; } n64rt_padeff_t;
+typedef struct n64rt_padeff_s { uint16_t src[PADPROF_NBTN]; uint16_t has; uint32_t m0, v0, m1, v1; uint8_t on, nostick; } n64rt_padeff_t;
 
 /* the default table's key of each N64 button, in PADPROF's order */
 static const uint16_t n64rt_padprof_canon[PADPROF_NBTN] = { KEY_A, KEY_B, KEY_L1, KEY_L2, KEY_R1, KEY_START, KEY_R2, KEY_SELECT, KEY_Y, KEY_X };
@@ -153,7 +168,7 @@ static inline int n64rt_padprof_line(n64rt_padsec_t *sec, const char *key, const
  * (-1: none). p->ok and p->bad count the lines understood and not; the result is the lines understood */
 static inline unsigned n64rt_padprof_parse_sep(n64rt_padprof_t *p, const char *t, unsigned n, int sep)
 {
-    static const char *const secs[PADPROF_NSEC] = { "all", "pocket", "dock", "p1", "p2", "p3", "p4" };
+    static const char *const secs[PADPROF_NSEC] = { "all", "pocket", "dock", "p1", "p2", "p3", "p4", "dockn64", "dockmodern", "docknosticks" };
     int cur = 0;
     unsigned ok = 0;
     for (unsigned i = 0; i < n;) {
@@ -182,6 +197,15 @@ static inline unsigned n64rt_padprof_parse_sep(n64rt_padprof_t *p, const char *t
         if (cur < 0) { p->bad++; continue; }
         unsigned q = s;
         while (q < end && t[q] != '=') q++;
+        const int sel = q < end && n64rt_padprof_norm(t + s, q - s, k) ? (n64rt_padprof_eq(k, "dockstyle") ? 1 : n64rt_padprof_eq(k, "sticks") ? 2 : 0) : 0;
+        if (sel) {                                      /* (a player's or every Dock pad's: not [pocket]'s, nor a [dock ...] variant's) */
+            char v[32];
+            static const char *const n[2][2] = { { "n64", "modern" }, { "on", "off" } };
+            const int f = cur != 1 && cur < 7 && n64rt_padprof_norm(t + q + 1, end - q - 1u, v) ? n64rt_padprof_find(v, n[sel - 1], 2) : -1;
+            if (f < 0) p->bad++;
+            else { if (sel == 1) p->sec[cur].style = (uint8_t)(f + 1); else p->sec[cur].sticks = (uint8_t)(f + 1); ok++; }
+            continue;
+        }
         if (q < end && n64rt_padprof_norm(t + s, q - s, k) && n64rt_padprof_line(&p->sec[cur], k, t + q + 1, end - q - 1u)) { p->sec[cur].used = 1; ok++; }
         else p->bad++;
     }
@@ -195,14 +219,15 @@ static inline unsigned n64rt_padprof_parse(n64rt_padprof_t *p, const char *t, un
 static inline void n64rt_padprof_none(n64rt_padeff_t *e)
 {
     for (unsigned b = 0; b < PADPROF_NBTN; b++) e->src[b] = n64rt_padprof_canon[b];
-    e->has = 0; e->m0 = e->v0 = e->m1 = e->v1 = 0; e->on = 0;
+    e->has = 0; e->m0 = e->v0 = e->m1 = e->v1 = 0; e->on = 0; e->nostick = 0;
 }
-/* one file's profile for player `pl` (0 .. 3), a Dock pad or not: its sections in their order. on = 0 when no section of them has a line */
-static inline void n64rt_padprof_resolve(const n64rt_padprof_t *p, unsigned pl, int dock, n64rt_padeff_t *e)
+/* one file's profile for player `pl` (0 .. 3) and a kind of pad (PADPROF_NKIND): its sections in their order. on = 0 when no section of them has a line */
+static inline void n64rt_padprof_resolve(const n64rt_padprof_t *p, unsigned pl, unsigned kind, n64rt_padeff_t *e)
 {
-    const int order[3] = { 0, dock ? 2 : 1, 3 + (int)(pl & 3u) };
+    const int order[4] = { 0, kind ? 2 : 1, kind == 2u ? 7 : kind == 3u ? 8 : kind == 4u ? 9 : -1, 3 + (int)(pl & 3u) };
     n64rt_padprof_none(e);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
+        if (order[i] < 0) continue;
         const n64rt_padsec_t *s = &p->sec[order[i]];
         if (!s->used) continue;
         e->on = 1;
@@ -210,6 +235,27 @@ static inline void n64rt_padprof_resolve(const n64rt_padprof_t *p, unsigned pl, 
         e->has |= s->has;
         e->m0 |= s->m0; e->v0 = (e->v0 & ~s->m0) | s->v0;
         e->m1 |= s->m1; e->v1 = (e->v1 & ~s->m1) | s->v1;
+    }
+}
+/* one file's Dock style (sticks = 0) or "sticks" (1) for player `pl`: [all]'s, then [dock]'s, then the player's, each over the one before; 0 if none says */
+static inline unsigned n64rt_padprof_style(const n64rt_padprof_t *p, unsigned pl, int sticks)
+{
+    const int order[3] = { 0, 2, 3 + (int)(pl & 3u) };
+    unsigned st = 0;
+    for (int i = 0; i < 3; i++) {
+        const unsigned v = sticks ? p->sec[order[i]].sticks : p->sec[order[i]].style;
+        if (v) st = v;
+    }
+    return st;
+}
+/* the profiles in force: each player's for each kind of pad, and each player's Dock style (0 none given, 1 n64, 2 modern) and sticks (0 or 1 on, 2 off) */
+typedef struct { n64rt_padeff_t eff[4][PADPROF_NKIND]; uint8_t style[4], sticks[4]; } n64rt_padset_t;
+static inline void n64rt_padprof_init(n64rt_padset_t *set)
+{
+    for (unsigned pl = 0; pl < 4u; pl++) {
+        for (unsigned d = 0; d < PADPROF_NKIND; d++) n64rt_padprof_none(&set->eff[pl][d]);
+        set->eff[pl][4].nostick = 1;
+        set->style[pl] = set->sticks[pl] = 0;
     }
 }
 /* `src` (a later file's, resolved for the same pad) over `dst`: every button and setting it gives replaces dst's */
@@ -221,36 +267,74 @@ static inline void n64rt_padprof_layer(n64rt_padeff_t *dst, const n64rt_padeff_t
     dst->m1 |= src->m1; dst->v1 = (dst->v1 & ~src->m1) | src->v1;
     dst->on |= src->on;
 }
-/* a file's profile over every player's and kind of pad's, eff[player][Dock pad]: the result is 1 if it gives any pad anything */
-static inline int n64rt_padprof_add(n64rt_padeff_t eff[4][2], const n64rt_padprof_t *p)
+/* a file's profile over every player's and kind of pad's, and its Dock styles over the ones before (a later file's, the game's, beats default.pad's): the
+ * result is 1 if any pad has anything */
+static inline int n64rt_padprof_add(n64rt_padset_t *set, const n64rt_padprof_t *p)
 {
     int on = 0;
-    for (unsigned pl = 0; pl < 4u; pl++)
-        for (int d = 0; d < 2; d++) {
+    for (unsigned pl = 0; pl < 4u; pl++) {
+        for (unsigned d = 0; d < PADPROF_NKIND; d++) {
             n64rt_padeff_t e;
             n64rt_padprof_resolve(p, pl, d, &e);
-            n64rt_padprof_layer(&eff[pl][d], &e);
-            on |= eff[pl][d].on;
+            n64rt_padprof_layer(&set->eff[pl][d], &e);
+            on |= set->eff[pl][d].on;
         }
+        const unsigned st = n64rt_padprof_style(p, pl, 0), sk = n64rt_padprof_style(p, pl, 1);
+        if (st) set->style[pl] = (uint8_t)st;
+        if (sk) set->sticks[pl] = (uint8_t)sk;
+        if (set->sticks[pl] == 2u) on |= set->eff[pl][4].on = 1;     /* (a pad with its sticks off has a profile: n64rt_padprof_nostick's) */
+    }
     return on;
 }
-/* which of the profiles, eff[player][Dock pad], is controller `index`'s (0 .. 3) with key word `k`: a Dock pad is KEY_TYPE 2 or 3, the Pocket's own keys 1;
- * any other kind (none, a keyboard, a mouse) has none */
-static inline const n64rt_padeff_t *n64rt_padprof_pick(const n64rt_padeff_t eff[4][2], int index, uint32_t k)
+/* which of the profiles is controller `index`'s (0 .. 3) with key word `k` and stick word `j`: the Pocket's own keys (KEY_TYPE 1), or a Dock pad (2 or 3):
+ * without sticks if its player's are off or it is a type 2 pad sending no stick bytes (n64rt_pad_map's test), else of its player's Dock style; any other kind
+ * (none, a keyboard, a mouse) has none */
+static inline const n64rt_padeff_t *n64rt_padprof_pick(const n64rt_padset_t *set, int index, uint32_t k, uint32_t j)
 {
     const uint32_t t = KEY_TYPE(k);
-    return t >= 1u && t <= 3u ? &eff[index & 3][t != 1u] : 0;
+    const unsigned pl = (unsigned)index & 3u;
+    if (t == 1u) return &set->eff[pl][0];
+    if (t != 2u && t != 3u) return 0;
+    if (set->sticks[pl] == 2u || (t == 2u && (j == 0u || j == 0xFFFFFFFFu))) return &set->eff[pl][4];
+    return &set->eff[pl][set->style[pl] == 1u ? 2 : set->style[pl] == 2u ? 3 : 1];
+}
+/* a pad without sticks: no setting that reads one (Stick L or R stick is the D-pad, D-pad or C buttons a stick none), and if C buttons was a stick, each C
+ * button (C-Up, C-Down, C-Left, C-Right) that has no key gets one: its key of the default table (ZR, Select, Y, X) if no other button has it or every one that
+ * has it has another key too (and then loses it), else the first of ZR, Select, Y, X that is so, else its key of the table, shared (docs/controllers.md) */
+static inline void n64rt_padprof_nostick(uint16_t src[PADPROF_NBTN], uint32_t *set1)
+{
+    const uint32_t st = (*set1 >> 15) & 31u, cb = (*set1 >> 10) & 31u, dp = (*set1 >> 22) & 3u;
+    if (st == 1u || st == 2u) *set1 &= ~(31u << 15);
+    if (dp == 2u || dp == 3u) *set1 &= ~(3u << 22);
+    if (cb != 1u && cb != 2u) return;
+    *set1 &= ~(31u << 10);
+    for (unsigned b = 6; b < PADPROF_NBTN; b++) {
+        if (src[b]) continue;
+        uint16_t got = 0;
+        for (unsigned c = 0; c < 5u && !got; c++) {
+            const uint16_t key = n64rt_padprof_canon[c ? 5u + c : b];
+            int free = 1;
+            for (unsigned o = 0; o < PADPROF_NBTN; o++) if (o != b && (src[o] & key) && !(src[o] & ~key)) free = 0;
+            if (free) got = key;
+        }
+        if (got) { for (unsigned o = 0; o < PADPROF_NBTN; o++) src[o] &= (uint16_t)~got; }
+        else got = n64rt_padprof_canon[b];
+        src[b] = got;
+    }
 }
 /* the keys and the settings a pad's profile makes of what the dock and the menu give; nothing with none (e = 0 or e->on = 0) */
 static inline void n64rt_padprof_apply(const n64rt_padeff_t *e, uint32_t *k, uint32_t *set0, uint32_t *set1)
 {
     if (!e || !e->on) return;
-    const uint32_t in = *k;
-    uint32_t out = in & ~(uint32_t)PADPROF_CANON_ALL;
-    for (unsigned b = 0; b < PADPROF_NBTN; b++) if (in & e->src[b]) out |= n64rt_padprof_canon[b];
-    *k = out;
     *set0 = (*set0 & ~e->m0) | e->v0;
     *set1 = (*set1 & ~e->m1) | e->v1;
+    uint16_t src[PADPROF_NBTN];
+    for (unsigned b = 0; b < PADPROF_NBTN; b++) src[b] = e->src[b];
+    if (e->nostick) n64rt_padprof_nostick(src, set1);     /* (after every setting, the files', the database's and the menu's) */
+    const uint32_t in = *k;
+    uint32_t out = in & ~(uint32_t)PADPROF_CANON_ALL;
+    for (unsigned b = 0; b < PADPROF_NBTN; b++) if (in & src[b]) out |= n64rt_padprof_canon[b];
+    *k = out;
 }
 /* the GameShark picker's keys (n64rt_gspick.c): controller 1's word `raw` through its profile, and the Start key as it is, whatever the profile made of it -- in the picker
  * the Start key always counts (n64rt_gspad.h), so no profile can keep the player in it */

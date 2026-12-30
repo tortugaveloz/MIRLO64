@@ -3,7 +3,7 @@
  *   padprof_host [-d | -P] [-G <the game's file>] [<default.pad>]
  * -P: the GameShark picker's inputs instead (n64rt_padprof_picker, n64rt_gspad: "player keys joy set0 set1" -> the GP_ bits, hex; the player is controller 1's, 0).
  * A file of more than PADPROF_FILE_MAX bytes is not used, as the runtime does not; with no file used no profile is on (v1.0.2).
- * With -d it prints instead what was made of them: the lines understood and not, and each player's profile, Pocket and Dock. */
+ * With -d it prints instead what was made of them: the lines understood and not, and each player's profile, Pocket and Dock (no style, n64, modern, no sticks), and the players' Dock styles and sticks. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,8 +33,8 @@ int main(int argc, char **argv)
     }
     if (a < argc) files[0] = argv[a++];
     if (a < argc) { fprintf(stderr, "padprof_host: one default.pad\n"); return 2; }
-    static n64rt_padeff_t eff[4][2];
-    for (unsigned pl = 0; pl < 4; pl++) for (int d = 0; d < 2; d++) n64rt_padprof_none(&eff[pl][d]);
+    static n64rt_padset_t set;
+    n64rt_padprof_init(&set);
     unsigned ok = 0, bad = 0;
     for (int i = 0; i < 2; i++) {
         if (!files[i]) continue;
@@ -44,21 +44,25 @@ int main(int argc, char **argv)
         memset(&p, 0, sizeof p);
         n64rt_padprof_parse(&p, text, (unsigned)n);
         ok += p.ok; bad += p.bad;
-        on |= n64rt_padprof_add(eff, &p);
+        on |= n64rt_padprof_add(&set, &p);
     }
     if (dump) {
         printf("ok %u bad %u on %d\n", ok, bad, on);
-        for (unsigned pl = 0; pl < 4; pl++) for (int d = 0; d < 2; d++) {
-            const n64rt_padeff_t *e = &eff[pl][d];
-            printf("p%u %s on %u src", pl + 1, d ? "dock" : "pocket", e->on);
+        for (unsigned pl = 0; pl < 4; pl++) for (int d = 0; d < PADPROF_NKIND; d++) {
+            const n64rt_padeff_t *e = &set.eff[pl][d];
+            printf("p%u %s on %u src", pl + 1, d == 0 ? "pocket" : d == 1 ? "dock" : d == 2 ? "dock-n64" : d == 3 ? "dock-modern" : "dock-nosticks", e->on);
             for (int b = 0; b < PADPROF_NBTN; b++) printf(" %x", e->src[b]);
             printf(" set %x %x %x %x\n", (unsigned)e->m0, (unsigned)e->v0, (unsigned)e->m1, (unsigned)e->v1);
         }
+        static const char *const st[3] = { "none", "n64", "modern" };
+        printf("dock style %s %s %s %s\n", st[set.style[0]], st[set.style[1]], st[set.style[2]], st[set.style[3]]);
+        printf("sticks %s %s %s %s\n", set.sticks[0] == 2 ? "off" : "on", set.sticks[1] == 2 ? "off" : "on", set.sticks[2] == 2 ? "off" : "on",
+               set.sticks[3] == 2 ? "off" : "on");
         return 0;
     }
     unsigned pl, k, j, s0, s1;
     while (scanf("%x %x %x %x %x", &pl, &k, &j, &s0, &s1) == 5) {
-        const n64rt_padeff_t *e = on ? n64rt_padprof_pick(eff, (int)pl, k) : NULL;
+        const n64rt_padeff_t *e = on ? n64rt_padprof_pick(&set, (int)pl, k, j) : NULL;
         uint32_t kk = k, x0 = s0, x1 = s1;
         if (picker) { printf("%x\n", (unsigned)n64rt_gspad(n64rt_padprof_picker(e, k, &x0, &x1), j, x0, x1, 0)); continue; }
         n64rt_padprof_apply(e, &kk, &x0, &x1);

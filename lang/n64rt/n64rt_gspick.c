@@ -405,10 +405,10 @@ static void load_game(const u8 *head)
 static u32 inputs(void)
 {
     static u32 prev;                                                      /* (what was held a moment ago: the stick's hysteresis) */
-    const u32 raw = apf_input_cont1_key_read();
+    const u32 raw = apf_input_cont1_key_read(), joy = apf_input_cont1_joy_read();
     u32 s0 = apf_interact_interact0_read(), s1 = apf_interact_interact1_read();
-    const u32 k = n64rt_padprof_picker(n64rt_padfile_eff(0, raw), raw, &s0, &s1);     /* (controller 1's profile, if a file gives one: n64rt_padfile.c; the Start key as it is) */
-    return prev = n64rt_gspad(k, apf_input_cont1_joy_read(), s0, s1, prev);
+    const u32 k = n64rt_padprof_picker(n64rt_padfile_eff(0, raw, joy), raw, &s0, &s1);     /* (controller 1's profile, if a file gives one: n64rt_padfile.c; the Start key as it is) */
+    return prev = n64rt_gspad(k, joy, s0, s1, prev);
 }
 static u32 s_held[16];
 /* a press, with repeat while held: 1 on the frame it counts */
