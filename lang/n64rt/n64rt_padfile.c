@@ -14,7 +14,7 @@
  * found".) The time all this takes is n64rt_padfile_cycles, which the game's boot takes out of Count
  * as it does the picker's wait (n64rt_boot.c): the game starts with the age it would have had without it.
  *
- * With no file read, no profile is on: every pad is read as before (n64rt_padprof_apply does nothing). The profiles are kept in .bss: under a kilobyte, in
+ * With no file read, no profile is on: every pad is read as before (n64rt_padprof_apply does nothing). The profiles are kept in .bss: under 2 KiB, in
  * a save state with the rest of it (a state put back has the profiles of its own start). */
 #include <stdio.h>
 #include <string.h>
@@ -115,10 +115,13 @@ void n64rt_padfile_load(void)
     load("/Assets/n64/common/default.pad");
     char rp[256], pp[300];
     if (rom_path(rp) && n64rt_savefile_path(rp, ".pad", pp, sizeof pp)) load(pp);
-    if (s_set.style[0] | s_set.style[1] | s_set.style[2] | s_set.style[3] | s_set.sticks[0] | s_set.sticks[1] | s_set.sticks[2] | s_set.sticks[3]) {
-        static const char *const st[3] = { "none", "n64", "modern" }, *const sk[3] = { "", "", " (sticks off)" };
-        printf("n64rt: controller profiles: Dock style p1 %s%s, p2 %s%s, p3 %s%s, p4 %s%s\n", st[s_set.style[0]], sk[s_set.sticks[0]], st[s_set.style[1]],
-               sk[s_set.sticks[1]], st[s_set.style[2]], sk[s_set.sticks[2]], st[s_set.style[3]], sk[s_set.sticks[3]]);
+    unsigned any = 0;
+    for (unsigned pl = 0; pl < 4u; pl++) any |= s_set.style[pl] | s_set.sticks[pl] | s_set.swap[pl];
+    if (any) {
+        static const char *const st[3] = { "none", "n64", "modern" }, *const sk[3] = { "", "", " (sticks off)" }, *const sw[3] = { "", "", " (sticks swapped)" };
+        printf("n64rt: controller profiles: Dock style p1 %s%s%s, p2 %s%s%s, p3 %s%s%s, p4 %s%s%s\n", st[s_set.style[0]], sk[s_set.sticks[0]], sw[s_set.swap[0]],
+               st[s_set.style[1]], sk[s_set.sticks[1]], sw[s_set.swap[1]], st[s_set.style[2]], sk[s_set.sticks[2]], sw[s_set.swap[2]], st[s_set.style[3]],
+               sk[s_set.sticks[3]], sw[s_set.swap[3]]);
     }
     apf_bridge_slot_id_write(0);
     if (s_read) {                                           /* (the RDRAM as it was) */

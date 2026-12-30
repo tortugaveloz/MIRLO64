@@ -42,6 +42,7 @@ CHORDS = {frozenset(('cleft', 'cright')): 13, frozenset(('cdown', 'cup')): 14, f
 SECTIONS = ('all', 'pocket', 'dock', 'p1', 'p2', 'p3', 'p4', 'dockn64', 'dockmodern', 'docknosticks')
 STYLES = ('n64', 'modern')                             # "dock style = n64 or dock style = modern"
 STICKS = ('on', 'off')                                 # "sticks = off (or sticks = on, the default), in the same sections as dock style"
+SWAP = ('off', 'on')                                   # "swap sticks = on (or swap sticks = off, the default), in the same sections as dock style"
 STYLE_IN = ('all', 'dock', 'p1', 'p2', 'p3', 'p4')     # "in [all], [dock] or a player's section"; "In [pocket] or a [dock ...] section ... not understood"
 C_ORDER = ('CUP', 'CDOWN', 'CLEFT', 'CRIGHT')          # "C-Up, C-Down, C-Left, C-Right in turn""
 MENU_DEFAULT = (0, 3 << 5)                             # the menu's defaults (in bold on the page): every option at 0 but the dead zone, 10 % (3)
@@ -72,6 +73,8 @@ def statement(val_key, val):
         return ('style', None, norm(val)) if norm(val) in STYLES else None
     if key == 'sticks':
         return ('sticks', None, norm(val)) if norm(val) in STICKS else None
+    if key == 'swapsticks':
+        return ('swap', None, norm(val)) if norm(val) in SWAP else None
     if key in BUTTONS:                                 # "several separated by ',', or none alone"
         items = [norm(x) for x in val.split(',')]
         if any(x not in KEYNAME and x != 'none' for x in items) or ('none' in items and len(items) > 1): return None
@@ -84,7 +87,7 @@ def statement(val_key, val):
 
 def parse(text):
     """a file -> {section: {'btn': {button: keys}, 'set': {option: value}, 'style': n64 | modern | None}}"""
-    out = {s: {'btn': {}, 'set': {}, 'style': None, 'sticks': None} for s in SECTIONS}
+    out = {s: {'btn': {}, 'set': {}, 'style': None, 'sticks': None, 'swap': None} for s in SECTIONS}
     sec = 'all'
     for i, line in enumerate(re.split(r'[\r\n]', text)):          # "Lines end with LF, CR LF or CR"
         if i == 0: line = line.removeprefix('\ufeff')               # "a UTF-8 byte order mark at the start of the file is ignored"
@@ -100,7 +103,7 @@ def parse(text):
             if not line: continue
         if sec is None or '=' not in line: continue
         st = statement(*line.split('=', 1))
-        if st and st[0] in ('style', 'sticks'):
+        if st and st[0] in ('style', 'sticks', 'swap'):
             if sec in STYLE_IN: out[sec][st[0]] = st[2]
         elif st: out[sec][st[0]][st[1]] = st[2]                    # "A later line for the same name in the same section replaces the earlier one"
     return out
@@ -108,7 +111,7 @@ def parse(text):
 
 def style(profs, player, what='style'):
     """a player's Dock style (or 'sticks'): in a file the player's section over [dock] over [all]; the game's file over default.pad; none (on) with neither"""
-    out = None if what == 'style' else 'on'
+    out = {'style': None, 'sticks': 'on', 'swap': 'off'}[what]
     for prof in profs:
         mine = [prof[s][what] for s in ('all', 'dock', 'p%d' % (player + 1)) if prof[s][what]]
         if mine: out = mine[-1]
@@ -161,6 +164,8 @@ def expected(profs, player, keys, joy, s0, s1):
         b, o, used = for_pad(p, player, typ, var)
         btn.update(b); st.update(o); on = on or used
     on = on or (typ in (2, 3) and style(profs, player, 'sticks') == 'off')     # ("sticks = off alone is a profile for that player's Dock controller")
+    swap = typ in (2, 3) and not less and style(profs, player, 'swap') == 'on'
+    on = on or swap                                    # ("swap sticks = on alone is a profile for that player's Dock controller")
     if not on: return spec(keys, joy, s0, s1)
     for name, x in st.items():
         w, sh, width, _ = SETTINGS[name]
@@ -168,6 +173,12 @@ def expected(profs, player, keys, joy, s0, s1):
         if w == 0: s0 = (s0 & ~m) | x << sh
         else: s1 = (s1 & ~m) | x << sh
     src = {b: set(btn.get(b, {DEFAULT_KEY[b]})) for b in DEFAULT_KEY}
+    if swap:                                           # "an option set to the L stick reads the R stick, and the reverse: Stick, C buttons and D-pad"
+        for name in ('stick', 'cbuttons', 'dpad'):
+            w, sh, width, vals = SETTINGS[name]
+            m = ((1 << width) - 1) << sh
+            other = {vals['lstick']: vals['rstick'], vals['rstick']: vals['lstick']}
+            if (s1 & m) >> sh in other: s1 = (s1 & ~m) | other[(s1 & m) >> sh] << sh
     if less:                                           # "no option that reads a stick, wherever the option comes from (a file, the database or the menu): Stick is
         c_stick = False                                # D-pad, and C buttons or D-pad set to a stick are None"
         for name, sticks in (('stick', ('lstick', 'rstick')), ('cbuttons', ('lstick', 'rstick')), ('dpad', ('lstick', 'rstick'))):
@@ -427,6 +438,40 @@ class Test:
             (1, T3 | b('L1'), 0, 0, S_LSTICK, N['Z'] | N['CUP'], -80, 80),            # a type 3 pad sending 0: [dock], its sticks pushed (only "sticks = off" says)
             (1, T2, joy(0x80, 0x80, 0x80, 0x00), 0, S_LSTICK, N['CUP'], 0, 0),        # (with bytes: the right stick up is C-Up)
         ])
+        # swap sticks = on: after everything, Stick, C buttons and D-pad set to the L stick read the R stick and the reverse; not for a pad without sticks
+        swp = '[p2]\nswap sticks = on\n[p3]\nswap sticks = ON\nsticks = off\n[dock]\nstick = L stick\nc buttons = R stick\n'
+        self.hand('swap sticks', (swp, None), [
+            (1, T3, joy(0x00, 0x80, 0x80, 0x80), 0, S_LSTICK, N['CLEFT'], 0, 0),      # player 2: its left stick is the C buttons
+            (1, T3, joy(0x80, 0x80, 0x00, 0x80), 0, S_LSTICK, 0, -80, 0),             # its right stick the joystick
+            (0, T3, joy(0x00, 0x80, 0x80, 0x80), 0, S_LSTICK, 0, -80, 0),             # player 1: as the file says
+            (2, T3 | b('left'), joy(0x80, 0x80, 0x00, 0x80), 0, S_LSTICK, 0, -80, 0), # player 3, sticks off too: the D-pad, no stick
+            (1, T1 | b('up'), CENTRE, 0, S_LSTICK, 0, 0, 80),                         # player 2 on the Pocket's keys: as ever
+        ])
+        self.hand('swap sticks alone: the menu\'s settings swapped', ('[p4]\nswap sticks = on\n', None), [
+            (3, T3, joy(0x00, 0x80, 0x80, 0x80), 0, S_LSTICK | 1 << 10, N['CLEFT'], 0, 0),   # the menu's L stick and C buttons R stick, swapped
+            (3, T3, joy(0x80, 0x80, 0x80, 0x00), 0, 2 << 22, N['DUP'], 0, 0),               # the menu's D-pad L stick reads the right stick
+            (3, T3 | b('L1'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),                           # the buttons as v1.0.2
+            (2, T3, joy(0x00, 0x80, 0x80, 0x80), 0, S_LSTICK, 0, -80, 0),                   # player 3: v1.0.2
+        ])
+        self.hand('swap sticks: the game\'s over default.pad\'s', ('[p2]\nswap sticks = on\n', '[all]\nswap sticks = off\n'), [
+            (1, T3, joy(0x00, 0x80, 0x80, 0x80), 0, S_LSTICK, 0, -80, 0),
+        ])
+        nu3 = self.c.file('[pocket]\nswap sticks = on\n[dock modern]\nswap sticks = on\n[dock]\nswap sticks = yes\n[all]\nswap sticks = on\n')
+        d = subprocess.run([self.c.exe, '-d', nu3], capture_output=True, text=True, check=True).stdout.split('\n')
+        if not d[0].startswith('ok 1 bad 3 ') or d[-2] != 'swap sticks on on on on':
+            self.fail('HAND swap sticks: the lines not understood are counted: %r %r, by hand "ok 1 bad 3", all on' % (d[0], d[-2]))
+        self.count('by hand', 1)
+        # an N64-shaped pad without sticks: the page's example gives C-Left and C-Right L and R
+        n64ex = re.search(r'\*\*An N64-shaped controller without sticks\*\*.*?```\n(.*?)```', DOC, re.S).group(1)
+        self.hand('page example: an N64-shaped pad without sticks', ('[dock]\nstick = L stick\nc buttons = R stick\nZ = ZL\nC-Up = none\n' + n64ex, None), [
+            (2, T3 | b('L1'), CENTRE, 0, 0, N['CLEFT'], 0, 0),                        # player 3: L is C-Left
+            (2, T3 | b('R1'), CENTRE, 0, 0, N['CRIGHT'], 0, 0),                       # R is C-Right
+            (2, T3 | b('R2'), CENTRE, 0, 0, N['CUP'], 0, 0),                          # ZR C-Up (the rule), Select C-Down
+            (2, T3 | b('select'), CENTRE, 0, 0, N['CDOWN'], 0, 0),
+            (2, T3 | b('Y'), CENTRE, 0, 0, 0, 0, 0),                                  # Y and X nothing
+            (2, T3 | b('left'), CENTRE, 0, 0, 0, -80, 0),                             # the D-pad the joystick
+            (0, T3 | b('L1'), CENTRE, 0, 0, 0, 0, 0),                                 # player 1: L1 nothing (Z on ZL, L not on it)
+        ])
         # review 2, LOW: a number with a sign, or two numbers, is not understood (it was read as 70 and 15); "070" is 70, "75" is too much. Each player's
         # dead zone is worked out here by hand as the menu's value the line stands for, and the mapping is then pad_test.spec's with that value
         dz = (None, 'dead zone = -70\nstick dead zone = 1%5\ndead zone = 0025\n[p2]\ndead zone = 070 %\n[p3]\ndead zone = 75\n[p4]\ndead zone = 0\n')
@@ -578,6 +623,7 @@ class Test:
             elif r < .96: lines.append('%s = %s' % (rng.choice(['dock style', 'Dock Style', 'dock_style', 'style', 'dockstyle']),
                                                     rng.choice(['n64', 'modern', 'N64', 'Modern', 'n 64', 'xbox', '', 'n64, modern'])))
             elif r < .97: lines.append('%s = %s' % (rng.choice(['sticks', 'Sticks', 'stick s', 'stick']), rng.choice(['off', 'on', 'OFF', 'o n', 'no', ''])))
+            elif r < .98: lines.append('%s = %s' % (rng.choice(['swap sticks', 'Swap_Sticks', 'swapsticks', 'swap', 'swap stick']), rng.choice(['on', 'off', 'ON', 'yes', ''])))
             else: lines.append(rng.choice(['garbage', 'Z', '= ZL', 'Z = ZL # comment', 'Z = ZL ; comment', 'stick = L stick   ', 'Z = ZL\x00junk', 'A =\x7fB',
                                            'Z = ZL = L', '\tZ\t=\tZL\t', 'Z = ZL\x0b']))
         eol = rng.choice(('\n', '\r\n', '\r'))

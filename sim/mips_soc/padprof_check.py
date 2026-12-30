@@ -14,6 +14,7 @@ build of n64rt_padprof.h and n64rt_pad.h, which padprof_test.py checks against t
   run S  the Dock styles: four Dock pads (types 3, 3, 2, 3), players 1 and 3 n64 by default.pad's [p1] and [p3], player 3 modern again by the game's [p3],
          player 2 no style, player 4's sticks off (a USB pad's stick bytes, not read), player 3's type 2 pad sending no stick bytes for a while;
          [dock], [dock n64], [dock modern] and [dock no sticks] each giving what it should to whom, and a C button on a stick only given a key without sticks
+  run W  swap sticks: default.pad's [p2] "swap sticks = on" under a [dock] of L stick and C buttons on the R stick; players 1 and 2 push each stick
 BASE=<v1.0.2's n64rt.bin>: also v1.0.2 with and without POCKET_FS (short runs), for the time the start takes: the boot's last line (the bench's UTRACE: the
 cycle of each byte the program prints) and the game's age (the CPU's Count when padprof_rom starts) of each runtime are printed and compared.
 
@@ -120,6 +121,10 @@ STATES_S = [
     (3, T3 | k('R1'), joy(0x03, 0x80, 0x03, 0x80)),
 ]
 REST_S = {0: T3, 1: T3, 2: T2, 3: T3}
+# run W: player 2 an Xbox controller (its sticks swapped back), player 1 not
+SWAP_DEFAULT = '[p2]\nswap sticks = on\n[dock]\nstick = L stick\nc buttons = R stick\n'
+STATES_W = [(1, T3, joy(0x00, 0x80, 0x80, 0x80)), (1, T3, joy(0x80, 0x80, 0x00, 0x80)), (0, T3, joy(0x00, 0x80, 0x80, 0x80)), (0, T3, joy(0x80, 0x80, 0x00, 0x80))]
+REST_W = {0: T3, 1: T3, 2: T3, 3: T3}
 REST_JOY_S = {0: C, 1: C, 2: C, 3: joy(0x03, 0x80, 0x03, 0x80)}
 FIRST, HOLD, GAP = 30, 1, 1               # (the game polls well before field 30: the states from 30, each held a field (some 8 reads), one at rest after)
 REST = {0: T1, 1: T3, 2: T2, 3: T3}       # (a pad at rest: its type, no key, the sticks centred -- the Pocket's controller has no stick bytes)
@@ -175,7 +180,7 @@ def boot_line(text):
         if out.endswith('\n') and 'osTvType' in out[out.rfind('\n', 0, len(out) - 1) + 1:]: return int(m.group(1))
     return None
 
-def run(name, rt, files, fs=True, pads=True, mcyc=None, extra=None, styles=False):
+def run(name, rt, files, fs=True, pads=True, mcyc=None, extra=None, styles=False, states=None):
     d = os.path.join(OUT, name)
     nosim = os.environ.get('NOSIM') and os.path.exists(os.path.join(d, 'run.log'))     # (NOSIM=1: the checks again, on the runs an earlier call left)
     if not nosim: shutil.rmtree(d, ignore_errors=True)
@@ -188,7 +193,7 @@ def run(name, rt, files, fs=True, pads=True, mcyc=None, extra=None, styles=False
         open(f, 'w', newline='').write(text)
         prof['default' if rel.endswith('default.pad') else 'game'] = f
     prof_args = (['-G', prof['game']] if 'game' in prof else []) + ([prof['default']] if 'default' in prof else [])
-    pads_of = (STATES_S, REST_S, REST_JOY_S) if styles else (STATES, REST, REST_JOY)
+    pads_of = states or ((STATES_S, REST_S, REST_JOY_S) if styles else (STATES, REST, REST_JOY))
     pe, last = pad_env(*pads_of)
     env = dict(os.environ, ROM=ROM, INTERACT=','.join('0x%08X:%d' % kv for kv in MENU.items()), DUMP='0x43B00000,%d' % DUMP_WORDS, UTRACE='4000')
     env.pop('POCKET_FS', None); env.pop('BASE', None)
@@ -229,6 +234,7 @@ jobs = {
     'R': (RT, [('Assets/n64/common/default.pad', DEFAULT_PAD), ('Saves/n64/common/padprof_rom.pad', GAME_PAD)],
           dict(pads=False, mcyc=60, extra=dict(INTERACT_AT='25:0x10000130:1'))),     # (the game is in by field 21; the restarted one by some 20 fields later)
     'S': (RT, [('Assets/n64/common/default.pad', STYLE_DEFAULT), ('Saves/n64/common/padprof_rom.pad', STYLE_GAME)], dict(styles=True)),
+    'W': (RT, [('Assets/n64/common/default.pad', SWAP_DEFAULT)], dict(states=(STATES_W, REST_W, {p: C for p in range(4)}))),
 }
 if BASE:
     jobs['BN'] = (BASE, [], dict(pads=False, mcyc=25))
@@ -259,6 +265,9 @@ checks = [   # (what, the runs it needs, the check)
      and S['styles'] == [('n64', 'none', 'modern', 'none (sticks off)')] and not S['err']),
     ('N, P, M: the controllers as padprof_host says', 'NPM', lambda N, P, M: N['ok'] and P['ok'] and M['ok']),
     ('S: the four Dock pads (types 3, 3, 2, 3) as padprof_host says', 'S', lambda S: S['ok']),
+    ('W: swap sticks: default.pad read, every line understood; p2\'s sticks swapped; the controllers as padprof_host says', 'W',
+     lambda W: [(u[0], u[3]) for u in W['used']] == [('/Assets/n64/common/default.pad', '0')] and W['styles'] == [('none', 'none (sticks swapped)', 'none', 'none')]
+     and W['ok'] and not W['err']),
 ]
 if BASE and 'BN' in res and 'BQ' in res:
     BN, BQ = res['BN'], res['BQ']

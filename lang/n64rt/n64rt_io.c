@@ -570,8 +570,9 @@ static void read_pad(OSContPad *p, int index)
     n64rt_pad_map(k, j, s0, s1, &p->button, &p->stick_x, &p->stick_y);
     p->errnum = 0;
 #ifdef N64RT_PADLOG
-    /* (make PADLOG=1) what the dock sends and what the game gets, on the JTAG UART whenever a pad's words change, at most every 20 reads
-     * of it: KEY_TYPE in the key word's top nibble, the stick bytes LX LY RX RY from the low byte up */
+    /* (make PADLOG=1) the key word (as the controller profile, if one is on, made it) and the stick word the dock sends, and what the game gets, on the
+     * JTAG UART whenever a pad's words change, at most every 20 reads of it: KEY_TYPE in the key word's top nibble, the stick bytes LX LY RX RY from the
+     * low byte up */
     {
         static u32 s_lk[4], s_lj[4], s_wait[4];
         if (s_wait[index]) s_wait[index]--;
