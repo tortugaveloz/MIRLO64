@@ -4,9 +4,9 @@
 #ifndef N64RT_GSFILE_H
 #define N64RT_GSFILE_H
 
-/* `rom`: the ROM's absolute path (NUL-ended, at most 255 bytes) -> `out` (`outsize` bytes; 280 are enough for any path): the file's path. The result is 1, or 0
- * (and out empty) if the path has no file name or the result does not fit */
-static inline int n64rt_gsfile_path(const char *rom, char *out, unsigned outsize)
+/* `rom`: the ROM's absolute path (NUL-ended, at most 255 bytes) -> `out` (`outsize` bytes; 280 are enough for any path): the path of the game's file with the
+ * extension `ext` (".gs", ".pad": n64rt_padfile.c) in /Saves/n64/common/. The result is 1, or 0 (and out empty) if the path has no file name or the result does not fit */
+static inline int n64rt_savefile_path(const char *rom, const char *ext, char *out, unsigned outsize)
 {
     unsigned len = 0, base = 0, dot = ~0u;
     if (outsize) out[0] = 0;
@@ -15,8 +15,10 @@ static inline int n64rt_gsfile_path(const char *rom, char *out, unsigned outsize
         else if (rom[len] == '.') dot = len;
     }
     const unsigned end = dot != ~0u && dot > base ? dot : len;
-    static const char dir[] = "/Saves/n64/common/", ext[] = ".gs";
-    const unsigned dl = sizeof dir - 1u, el = sizeof ext - 1u;
+    static const char dir[] = "/Saves/n64/common/";
+    unsigned el = 0;
+    while (ext[el]) el++;
+    const unsigned dl = sizeof dir - 1u;
     if (end == base || dl + (end - base) + el + 1u > outsize) return 0;
     unsigned o = 0;
     for (unsigned i = 0; i < dl; i++) out[o++] = dir[i];
@@ -25,6 +27,8 @@ static inline int n64rt_gsfile_path(const char *rom, char *out, unsigned outsize
     out[o] = 0;
     return 1;
 }
+/* the Game Shark core's file of the game: <ROM name>.gs */
+static inline int n64rt_gsfile_path(const char *rom, char *out, unsigned outsize) { return n64rt_savefile_path(rom, ".gs", out, outsize); }
 
 /* The parameter struct of the Pocket's OPENFILE (docs/mips.md): the path (NUL-ended, at most 255 bytes) in the first 256 bytes, then the flags and the size as 32-bit words at 0x100 and 0x104, and nothing else:
  * all 0x110 bytes are cleared first, so that no tail of an earlier, longer path stays in the struct (n64rt_gspick.c, n64rt_cheat.c). `ps` is the struct's memory (the CPU's words: big-endian on the target). */

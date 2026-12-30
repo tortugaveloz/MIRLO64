@@ -1,0 +1,70 @@
+/* padprof_test.py's host side (and sim/mips_soc/padprof_check.py's): the controller profiles (../n64rt_padprof.h) put together as the runtime does
+ * (n64rt_padfile.c), then n64rt_pad_map() with them over the lines on stdin ("player keys joy set0 set1", hex; player 0 .. 3) -> "button stick_x stick_y".
+ *   padprof_host [-d | -P] [-G <the game's file>] [<default.pad>]
+ * -P: the GameShark picker's inputs instead (n64rt_padprof_picker, n64rt_gspad: "player keys joy set0 set1" -> the GP_ bits, hex; the player is controller 1's, 0).
+ * A file of more than PADPROF_FILE_MAX bytes is not used, as the runtime does not; with no file used no profile is on (v1.0.2).
+ * With -d it prints instead what was made of them: the lines understood and not, and each player's profile, Pocket and Dock. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "../n64rt_padprof.h"
+#include "../n64rt_gspad.h"
+
+static char text[0x100000];
+/* the file's bytes, or -1 if it is bigger than `max` (not used) */
+static long slurp(const char *path, unsigned max)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) { perror(path); exit(2); }
+    const size_t n = fread(text, 1, sizeof text, f);
+    fclose(f);
+    return n > max ? -1L : (long)n;
+}
+
+int main(int argc, char **argv)
+{
+    int dump = 0, picker = 0, a = 1, on = 0;
+    const char *files[2] = { NULL, NULL };          /* default.pad, the game's: in this order, each over the one before */
+    for (; a < argc && argv[a][0] == '-'; a++) {
+        if (!strcmp(argv[a], "-d")) dump = 1;
+        else if (!strcmp(argv[a], "-P")) picker = 1;
+        else if (!strcmp(argv[a], "-G") && a + 1 < argc) files[1] = argv[++a];
+        else { fprintf(stderr, "usage: padprof_host [-d] [-G game.pad] [default.pad]\n"); return 2; }
+    }
+    if (a < argc) files[0] = argv[a++];
+    if (a < argc) { fprintf(stderr, "padprof_host: one default.pad\n"); return 2; }
+    static n64rt_padeff_t eff[4][2];
+    for (unsigned pl = 0; pl < 4; pl++) for (int d = 0; d < 2; d++) n64rt_padprof_none(&eff[pl][d]);
+    unsigned ok = 0, bad = 0;
+    for (int i = 0; i < 2; i++) {
+        if (!files[i]) continue;
+        const long n = slurp(files[i], PADPROF_FILE_MAX);
+        if (n < 0) { if (dump) printf("%s: too big, not used\n", files[i]); continue; }
+        static n64rt_padprof_t p;
+        memset(&p, 0, sizeof p);
+        n64rt_padprof_parse(&p, text, (unsigned)n);
+        ok += p.ok; bad += p.bad;
+        on |= n64rt_padprof_add(eff, &p);
+    }
+    if (dump) {
+        printf("ok %u bad %u on %d\n", ok, bad, on);
+        for (unsigned pl = 0; pl < 4; pl++) for (int d = 0; d < 2; d++) {
+            const n64rt_padeff_t *e = &eff[pl][d];
+            printf("p%u %s on %u src", pl + 1, d ? "dock" : "pocket", e->on);
+            for (int b = 0; b < PADPROF_NBTN; b++) printf(" %x", e->src[b]);
+            printf(" set %x %x %x %x\n", (unsigned)e->m0, (unsigned)e->v0, (unsigned)e->m1, (unsigned)e->v1);
+        }
+        return 0;
+    }
+    unsigned pl, k, j, s0, s1;
+    while (scanf("%x %x %x %x %x", &pl, &k, &j, &s0, &s1) == 5) {
+        const n64rt_padeff_t *e = on ? n64rt_padprof_pick(eff, (int)pl, k) : NULL;
+        uint32_t kk = k, x0 = s0, x1 = s1;
+        if (picker) { printf("%x\n", (unsigned)n64rt_gspad(n64rt_padprof_picker(e, k, &x0, &x1), j, x0, x1, 0)); continue; }
+        n64rt_padprof_apply(e, &kk, &x0, &x1);
+        uint16_t bt; int8_t x, y;
+        n64rt_pad_map(kk, j, x0, x1, &bt, &x, &y);
+        printf("%04x %d %d\n", bt, x, y);
+    }
+    return 0;
+}
