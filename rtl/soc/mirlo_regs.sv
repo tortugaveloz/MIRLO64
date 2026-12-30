@@ -71,8 +71,9 @@ module mirlo_regs (
     output wire  [4:0]  ia_crop_v,          // interact: "Crop Vertical" (lines; field 3) and "Crop Right" (pixels; field 5)
     output wire  [1:0]  ia_crop_r,          // ("Crop Horizontal", field 5: [1:0] columns at the right, [3:2] at the left)
     output wire  [1:0]  ia_crop_l,
-    output wire         ia_out32,           // interact: "Video settings" (field 17: the bus' address 0x1000_0144; bit 0 the 32-bit output, bit 1 Deblur (docs/video_options.md)
+    output wire         ia_out32,           // interact: field 17 (0x1000_0144): bit 0 32-bit, bit 1 Deblur, bit 2 Smooth 2x
     output wire         ia_deblur,
+    output wire         ia_smooth,
     // video
     input  wire         vblank,             // sys: the scan-out is in vblank
     output logic [31:0] fb_base,
@@ -232,7 +233,7 @@ end
 // C-up/down/left/right at 5 bits, stick [21:20], D-pad [23:22], Show FPS
 // [24], Start = Select+Start [25]) -- docs/control.md, Interact API
 logic [31:0] ia0, ia1;
-logic        ia_o32, ia_dbl;               // the video settings (field 17): bit 0 the 32-bit output, bit 1 Deblur
+logic        ia_o32, ia_dbl, ia_smt;        // the video settings (field 17), independent of INTERACT2
 logic        ia_ch0, ia_ch1;
 logic        ia_own;                       // INTERACT2 [31]: the runtime's, the adapter owns the port
 logic [3:0]  ia_snp;                       // INTERACT2 [13:10]: "Analogizer controllers" (field 18), bit n: player n + 1 is the SNAC port's
@@ -244,8 +245,9 @@ assign ia_crop_r = ia0[16:15];
 assign ia_crop_l = ia0[18:17];
 assign ia_out32  = ia_o32;
 assign ia_deblur = ia_dbl;
+assign ia_smooth = ia_smt;
 always_ff @(posedge clk) begin
-    if (rst) begin ia0 <= 0; ia1 <= 0; ia_o32 <= 0; ia_dbl <= 0; ia_own <= 0; ia_snp <= 0; ia_anv <= 0; ia_ch0 <= 0; ia_ch1 <= 0; end
+    if (rst) begin ia0 <= 0; ia1 <= 0; ia_o32 <= 0; ia_dbl <= 0; ia_smt <= 0; ia_own <= 0; ia_snp <= 0; ia_anv <= 0; ia_ch0 <= 0; ia_ch1 <= 0; end
     else begin
         if (wr && a == R_APF_INTERACT_INTERACT0) ia0 <= r_wdata;
         if (wr && a == R_APF_INTERACT_INTERACT1) ia1 <= r_wdata;
@@ -270,7 +272,7 @@ always_ff @(posedge clk) begin
             5'd14: ia1[24]    <= ia_data[0];
             5'd15: ia1[25]    <= ia_data[0];
             5'd16: ia_anv     <= ia_data[3:0];
-            5'd17: begin ia_o32 <= ia_data[0]; ia_dbl <= ia_data[1]; end
+            5'd17: begin ia_o32 <= ia_data[0]; ia_dbl <= ia_data[1]; ia_smt <= ia_data[2]; end
             5'd18: ia_snp     <= ia_data[3:0];
             default: ;
         endcase
@@ -293,7 +295,7 @@ always_ff @(posedge clk) begin
     5'd14: ia_q <= {31'd0, ia1[24]};
     5'd15: ia_q <= {31'd0, ia1[25]};
     5'd16: ia_q <= {28'd0, ia_anv};
-    5'd17: ia_q <= {30'd0, ia_dbl, ia_o32};
+    5'd17: ia_q <= {29'd0, ia_smt, ia_dbl, ia_o32};
     5'd18: ia_q <= {28'd0, ia_snp};
     default: ia_q <= 32'd0;
     endcase

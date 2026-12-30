@@ -49,10 +49,10 @@ The picture is the VI's, by the game's own registers:
 | `VI_X_SCALE` | The step through a row, in 1/1024 of a pixel for each clock of the window: clock `i` shows the pixel `(i * X_SCALE) >> 10` |
 | `VI_Y_SCALE` | The step through the rows for each line of the window: line `j` shows the row `(j * Y_SCALE) >> 10` |
 
-Outside the window the frame is black. The pixel and the row are the nearest ones, not interpolated; the VI's filters
-(anti-alias, divot, dither filter, gamma) work on the frame buffer's own pixels before the scale, as the VI's do. So
-one path shows every size: a 320-wide buffer with a scale of 0.5 (each pixel two clocks), a wider one with its own
-scale, and a 640-wide one with a scale of 1.
+Outside the window the frame is black. The VI selects the nearest pixel and row. Its filters operate on the
+framebuffer pixels. The same path shows a 320-wide buffer with a scale of 0.5 (each pixel two clocks), a wider
+one with its own scale and a 640-wide one with a scale of 1. [Video settings](video_options.md) can bypass
+filters or soften the horizontal steps of a doubled picture at the output.
 
 Three cases are not the plain rule:
 
