@@ -1,0 +1,136 @@
+# The ROMs the lines of n64paddb.txt were made for: each ROM's header as read from the ROM itself (not from the line), for paddb_test.py.
+# <ID> <rev> <CRC1><CRC2>  # <title, as on its n64paddb.txt line>. The ID is its 4 header bytes (0x3B-0x3E), or 0x + 8 hex digits where they are
+# not letters and digits; rev is byte 0x3F; the CRCs are bytes 0x10-0x17. Generated with the database; one entry per line, in the same order.
+0x00454400  16 8FC5DBE21BA945BC  # Return to Yoshi's Island - Demo 2 (v1.06)
+CFZE         0 86F8D376D720DCFA  # F-Zero X Climax
+CZLE         0 5253472088C211DD  # Legend of Zelda, The - Master of Time
+CZLE         0 65825A56CC1B70D0  # Legend of Zelda, The - Ocarina of Time Redux (v2.2)
+CZLE         2 3C1CA1D5BE199CC1  # Zelda 64 Dawn & Dusk 2.0
+NA2J         0 3C82C9A4F0EC379D  # Virtual Pro Wrestling 2 - Oudou Keishou (Japan) [T-En by VPW 2 Dojo Beta 3]
+NAFE         0 0290AEB967A3B6C1  # Animal Forest (Japan) [T-En by Zoinkity v021210]
+NALE         0 34EE47491833C64C  # Smash Remix 2.0.1
+NBKE         0 959AB84A25C7039F  # Banjo-Kazooie - Jiggies of Time
+NCXE         0 091CEE5E6D6DD8D8  # Custom Robo (Japan) [T-En by Star Trinket Translations v1.0]
+NCZE         0 53E0F29FF310F284  # Custom Robo V2 (Japan) [T-En by Star Trinket Translations v1.0 beta] [i]
+NDOE         0 31739C69A99E3CB2  # Donkey Kong 64 - Tag Anywhere (V5)
+NEDE        32 39B06045A8D543F2  # Mario Kart 64 Amped Up 3.21
+NEDE        32 388D3C51E8F02FC8  # Mario Kart 64 Amped Up 3.30
+NEDE        18 6F527B3084F0D983  # Super Mario Star Road (Classic N64 Port) 1.02
+NGEE         1 007C0F63555EDB76  # GoldenEye 007 Tournament Edition
+NGEE         1 62F9EFA43975395B  # The Spy Who Loved Me 64 (demo)
+NGEE         1 7AC67E38921CFA97  # Tomorrow Never Dies 64
+NGFE         1 B2242748FFBD61DA  # Goldfinger 64
+NHAE         0 9780C9FB67CF6B4A  # Bomberman 64 (Japan) [T-En by Zoinkity v1.3]
+NJ2J         0 4F1E88F74A5A3F96  # Wonder Project J2 - Koruro no Mori no Jozet (Japan) [T-En by Ryu v1.0]
+NKTE         0 675E8B8D8F22CCA9  # OverKart 64 V6 Battle DLC Pak
+NSIE         0 AE95C7098A23C18C  # Shiren the Wanderer 2 - Oni Invasion! Shiren Castle! (Japan) [T-En by SharkSnack & Ozidual & KmbTos v1.02] [n]
+NSME        18 FDBE30BE02DE49DD  # Lug's Delightful Dioramas
+NSME         0 23B24342A4340E4D  # Only Up 64 (v1.1)
+NSME         0 614DAD4393171AD5  # Peach's Fury (v1.1)
+NSME        18 B97308160285077B  # SM64 Beyond the Cursed Mirror 1.3.1
+NSME        18 6C48D2CC039492B5  # SM64 The Green Stars
+NSME         0 041ACAB1C239679B  # Super Mario 64 - Reduced Lag (v1.0)
+NSME         0 13CD08303CCF65E9  # Super Mario 64 - Splitscreen Multiplayer (Final)
+NSME         0 6FDD7C1F87D54BCE  # Super Portal 64
+NVPE         0 C130FFE8E390C3AE  # Virtual Pro Wrestling 64 (Japan) [T-En by Star Trinket Translations v1.77 beta]
+NX7E         1 BE0052C32CA8CFB2  # GoldenEye X
+NZLP        15 917D18F669BC5453  # Legend of Zelda, The - Ocarina of Time - Master Quest (Europe) (GameCube) (Debug)
+NZSE         0 72B277B8F771F9A1  # Legend of Zelda, The - Majora's Mask Redux (v2.0)
+CFZE         0 B30ED9783003C9F9  # F-Zero X (USA)
+CLBE         0 2829657EA0621877  # Mario Party (USA)
+CZLE         2 693BA2AEB7F14E9F  # Legend of Zelda, The - Ocarina of Time (USA) (Rev 2)
+N2PE         0 673D099BA4C808DE  # Rampage 2 - Universal Tour (USA)
+N2VE         0 CD538CE4618AFCF9  # Chameleon Twist 2 (USA)
+NADE         0 13E959A00E93CAB0  # Worms Armageddon (USA) (En,Fr,Es)
+NALE         0 916B8B5B780B85A4  # Super Smash Bros. (USA)
+NARE         0 1FB5D9323BA9481B  # Armorines - Project S.W.A.R.M. (USA)
+NB7E         0 C2E9AA9A475D70AA  # Banjo-Tooie (USA)
+NBCE         0 7C647C25D9D901E6  # Blast Corps (USA)
+NBDE         0 4446FDD6E3788208  # Bomberman Hero (USA)
+NBKE         1 CD7559ACB26CF5AE  # Banjo-Kazooie (USA) (Rev 1)
+NBME         0 F568D51E7E49BA1E  # Bomberman 64 (USA)
+NBNJ         0 BF4731EE96397E6D  # Bakuretsu Muteki Bangaioh (Japan) (En)
+NBQE         0 75A4E2476008963D  # BattleTanx - Global Assault (USA)
+NBVE         0 237E73B4D63B6B37  # Bomberman 64 - The Second Attack! (USA)
+NCTE         1 D81963C74271A3AA  # Chameleon Twist (USA)
+NCUE         2 B34025547340C004  # Cruis'n USA (USA) (Rev B)
+ND3E         2 4BCDFF47AAA3AF8F  # Castlevania (USA) (Rev B)
+ND4E         0 1CC0633887388926  # Castlevania - Legacy of Darkness (USA)
+NDEE         0 DEE584A20F161187  # Destruction Derby 64 (USA)
+NDME         1 423E96F4CE88F05B  # Doom 64 (USA) (Rev 1)
+NDNE         0 A273AB56DA33DB9A  # Duke Nukem 64 (USA)
+NDOE         0 EC58EABFAD7C7169  # Donkey Kong 64 (USA)
+NDYE         1 E402430DD2FCFC9D  # Diddy Kong Racing (USA) (En,Fr) (Rev A)
+NEPE         0 72F703986556A98B  # Star Wars Episode I - Racer (USA)
+NFBE         0 36FA35EBE85E2E36  # NFL Blitz 2001 (USA)
+NFUE         0 30C7AC507704072D  # Conker's Bad Fur Day (USA)
+NFXE         1 BA780BA00F21DB34  # Star Fox 64 (USA) (Rev 1)
+NG2E         0 5CD4150B470CC2F1  # Extreme-G XG2 (USA)
+NG5E         0 FCBCCB2172903C6B  # Mystical Ninja Starring Goemon (USA)
+NGEE         0 DCBC50D109FD1AA3  # GoldenEye 007 (USA)
+NGUE         0 B73AB6F6296267DD  # Sin and Punishment (Japan) (En)
+NGXE         0 729B5E32B728D980  # Gauntlet Legends (USA)
+NHVE         0 102888BF434888CA  # Hybrid Heaven (USA)
+NIJE         0 AF9DCC151A723D88  # Indiana Jones and the Infernal Machine (USA)
+NJFE         0 8A6009B694ACE150  # Jet Force Gemini (USA)
+NJPE         0 5F2763C462412AE5  # International Superstar Soccer 64 (USA)
+NK2E         0 930C29EA939245BF  # Snowboard Kids 2 (USA)
+NK4E         0 46039FB40337822C  # Kirby 64 - The Crystal Shards (USA)
+NKIE         0 9E8FE2BA8B270770  # Killer Instinct Gold (USA)
+NKTE         0 3E5055B62E92DA52  # Mario Kart 64 (USA)
+NM4E         0 417DD4F41B482FE2  # Mortal Kombat 4 (USA)
+NM6E         0 0EC158F5FB3E6896  # Mega Man 64 (USA)
+NM8E         0 5001CF4FF30CB3BD  # Mario Tennis (USA)
+NMFE         0 664BA3D4678A80B7  # Mario Golf (USA)
+NMKE         0 D9F75C12A8859B59  # Mortal Kombat Trilogy (USA)
+NMQE         0 65EEE53AED7D733C  # Paper Mario (USA)
+NMVE         0 7C3829D96E8247CE  # Mario Party 3 (USA)
+NMWE         0 9EA95858AF72B618  # Mario Party 2 (USA)
+NMXE         0 07861842A12EBC9F  # Excitebike 64 (USA)
+NN6E         0 769D4D13DA233FFE  # Dr. Mario 64 (USA)
+NNAE         0 3D02989BD4A381E2  # Star Wars Episode I - Battle for Naboo (USA)
+NO7E         0 033F4C13319EE7A7  # 007 - The World Is Not Enough (USA)
+NOBE         0 E6419BC569011DE3  # Ogre Battle 64 - Person of Lordly Caliber (USA)
+NP3E         0 03571182892FD06D  # Pokemon Stadium 2 (USA)
+NPDE         1 41F2B98FB458B466  # Perfect Dark (USA) (Rev 1)
+NPFE         0 CA12B54771FA4EE4  # Pokemon Snap (USA)
+NPNE         0 19C553A7A70F4B52  # Pokemon Puzzle League (USA)
+NPOE         1 1A122D43C17DAF0F  # Pokemon Stadium (USA)
+NPWE         0 C851961C78FCAAFA  # Pilotwings 64 (USA)
+NQ2E         0 BDA8F143B1AF2D62  # Quake II (USA)
+NQKE         0 9F5BF79CD2FE08A0  # Quake 64 (USA)
+NREE         1 AA18B1A507DB6AEB  # Resident Evil 2 (USA) (Rev A)
+NRIE         0 2153143F992D6351  # New Tetris, The (USA)
+NROE         0 F050746C247B820B  # Road Rash 64 (USA)
+NRPE         0 C29FF9E4264BFE7D  # Rampage - World Tour (USA)
+NRSE         1 C7F30CFAECB0FA36  # Star Wars - Rogue Squadron (USA) (Rev 1)
+NRUE         0 B9A9ECA217AAE48E  # San Francisco Rush 2049 (USA)
+NRZE         0 2500267E2A7EC3CE  # RR64 - Ridge Racer 64 (USA)
+NSDE         0 3A4760B52D74D410  # Shadow Man (USA)
+NSFE         0 2A6B18206ABCF466  # San Francisco Rush - Extreme Racing (USA)
+NSKE         0 DBF4EA9D333E82C0  # Snowboard Kids (USA)
+NSLE         0 A60ED1713D85D06E  # Spider-Man (USA)
+NSME         0 635A2BFF8B022326  # Super Mario 64 (USA)
+NSQE         0 0684FBFB5D3EA8A5  # StarCraft 64 (USA)
+NSVE         1 FC70E27208FFE7AA  # SpaceStation Silicon Valley (USA) (Rev 1)
+NSWE         2 4DD7ED5474F9287D  # Star Wars - Shadows of the Empire (USA) (Rev B)
+NT2E         1 E0B92B94B9A7E025  # Turok 2 - Seeds of Evil (USA) (Rev A)
+NTEA         0 1FBAF1612C1C54F1  # 1080 TenEighty Snowboarding (Japan, USA) (En,Ja)
+NTFE         1 E0144180650B78C9  # Tony Hawk's Pro Skater (USA) (Rev A)
+NTKE         0 89A579F1667E97EF  # Turok 3 - Shadow of Oblivion (USA)
+NTME         0 0B93051B603D81F9  # Mischief Makers (USA)
+NTPE         0 3C1FDABE02A4E0BA  # Tetrisphere (USA)
+NTQE         0 99150E181266E6A5  # Tony Hawk's Pro Skater 2 (USA)
+NTUE         2 2F700DCD176CC5C9  # Turok - Dinosaur Hunter (USA) (Rev B)
+NVGE         0 F5C5866D052713D9  # Vigilante 8 - 2nd Offense (USA)
+NW2E         0 DEE596ABAF3B7AE7  # WCW-nWo Revenge (USA)
+NW4E         1 6C80F13B427EDEAA  # WWF No Mercy (USA)
+NWDE         0 ED98957E8242DCAC  # WinBack - Covert Operations (USA)
+NWPE         0 132D2732C70E9118  # Wipeout 64 (USA)
+NWRE         1 492F4B6104E5146A  # Wave Race 64 (USA) (Rev A)
+NWXE         0 90A5900331089864  # WWF WrestleMania 2000 (USA)
+NY2E         0 F3C5BF9B160F33E2  # Rayman 2 - The Great Escape (USA) (En,Fr,De,Es,It)
+NYSE         0 2337D8E86B8E7CEC  # Yoshi's Story (USA) (En,Ja)
+NYWE         0 98DF9DFC6606C189  # Harvest Moon 64 (USA)
+NZOE         0 55D4C4CE7753C78A  # Battlezone - Rise of the Black Dogs (USA)
+NZSE         0 5354631C03A2DEF0  # Legend of Zelda, The - Majora's Mask (USA)

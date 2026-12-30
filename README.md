@@ -35,7 +35,7 @@ MIRLO 64 is experimental and not every game works. What is known of v0.7:
 2. Unzip it onto the **root** of the Pocket's SD card, merging with the folders already there. It adds these files:
 
    ```
-   Assets/n64/common/            n64rt.sys (the runtime) and n64savedb.txt; where the games go
+   Assets/n64/common/            n64rt.sys (the runtime), n64savedb.txt and n64paddb.txt; where the games go
    Cores/tortuga.Mirlo64/        the core: mirlo.rev (the bitstream), core.json, ...
    Platforms/n64.json            the platform: Console > Nintendo 64
    Platforms/_images/n64.bin     its image

@@ -313,6 +313,62 @@ request that failed was for the game's file), and nothing more is read; if it wa
 is an estimate, not a measurement: from the times measured for the Pocket's answers to such requests (16 to 20 ms to give the ROM's name, 50 ms to make a
 file: [mips.md](mips.md)), about 50 to 75 ms with no file, 100 to 150 ms with both files, and up to about 250 ms with the database on as well.
 
+#### The database that comes with the core
+
+The core's package has an `n64paddb.txt` (it goes to `/Assets/n64/common/` with `n64savedb.txt`): 133 lines: 98 cartridges by their ID, and 35 ROMs by
+their CRCs (ROM hacks, translations and a debug ROM). A hack gets its own line, ahead of its game's. It is off until you turn it on. Each line gives:
+
+* `[pocket]`, in 120 lines: every input the game needs on the handheld's own keys (D-pad, A, B, X, Y, L, R, Select, Start), the frequent ones on
+  the face buttons and the shoulders. Where the game needs more buttons than that, the line moves the rare ones to a chord or to R as modifier. The most
+  common is `start macro = Select + Start`: Start alone is C-Up, Select is C-Down, and Select and Start together are the Nintendo 64's Start.
+* `[dock]`, in every line: every controller in the Dock, players 1 to 4, in one layout made for both [Dock styles](#two-kinds-of-dock-controller), so
+  no style needs to be set. The left stick is the joystick, Z is on the Z trigger (ZL), A, B and Start are where a Nintendo 64-shaped controller has
+  them, and so, in most lines, are L and R. In 33 lines the game has no use for one of those buttons, or wants another with it, and its key
+  carries another: L is C-Up in Ocarina of Time and Majora's Mask, Z in Mario Kart 64 and Star Fox 64, C-Left in Jet Force Gemini, for example; the
+  line's own text shows which.
+  The C buttons are on the right stick, which on an 8BitDo 64 is its C buttons. What only a modern controller has (X, Y, and on an 8BitDo 64 the
+  right Z and minus too) adds to that: the C buttons, or the game's frequent actions, such as fire on ZR. The D-pad is the Nintendo 64's D-pad unless
+  the game wants something else.
+* `[dock modern]`, in 9 lines: the games whose best layout on a modern controller cannot be the 8BitDo 64's. The two-stick shooters move with
+  the left stick and look with the right one, and Bangaioh and Mortal Kombat 4 put their attacks on the face buttons. A player gets it with
+  `dock style = modern`; without it these games play the Nintendo 64's own layout.
+* `[dock no sticks]`, in 35 lines: where the layout the core makes for a controller without sticks would not suit the game: the D-pad moves
+  the joystick there and also presses the Nintendo 64's D-pad, which some games use for something else (and a game played on the D-pad wants the
+  other way round), or the C buttons the core places would share a key with another button. Every other line relies on that automatic layout.
+  A controller connected by USB or a 2.4 GHz adapter needs `sticks = off` for its player (see [A controller without sticks](#a-controller-without-sticks)).
+
+Each line was written from the game's manual, the hack's readme, FAQs and walkthroughs, and for some hacks their source or the ROM's own code. Three
+SM64 hacks (Return to Yoshi's Island, Only Up 64, Peach's Fury) document no controls of their own, so their lines are Super Mario 64's, and Virtual Pro
+Wrestling 2's line follows its sibling WWF WrestleMania 2000. A game has a line only if the line plays better than the menu's
+defaults. Every line is the whole profile with the defaults of the core's menu and no file of yours. [The database, game by game](n64paddb.md) has a row for each line:
+what it gives the handheld, the Dock's controllers and a controller without sticks.
+
+**To use it**, write a `default.pad` in `/Assets/n64/common/` with this one line in it:
+
+```
+database = on
+```
+
+Leave the Pocket's Controls menu and the core's controller options at their defaults. Add `dock style = modern` only if you want the 9 games'
+modern layouts (your controllers are Switch Pro or Xbox style), and `sticks = off` in a player's section (`[p2]`, ...) for a controller connected by USB.
+Your files still come first. A game's own `.pad` changes what you want for that game, and `database = off` in it turns the line off for that game alone.
+An update of the core replaces `n64paddb.txt`, so keep your own changes in `.pad` files, not in the database.
+
+**An Xbox controller** needs `swap sticks = on` for its player in `default.pad` ([An Xbox controller: swapped sticks](#an-xbox-controller-swapped-sticks)):
+the Dock swaps its two sticks, and without the swap its right stick would move the joystick in every line. With it, every line works as written, the
+`[dock modern]` parts included.
+
+**8BitDo 64.** The lines take its C buttons as arriving only as its right stick. If yours also repeats C-Right and C-Down on another button (see
+[Tested controllers](#tested-controllers)), those two press that button too, with the database as without it.
+
+**Without sticks.** Checked for every line, through the runtime's parser, with `sticks = off` and with a pad the Dock reports without sticks. On a **modern controller
+without sticks** (all its keys), every button the game uses has a key, and no key presses two buttons that the game's Dock layout keeps apart. An
+**N64-shaped controller without sticks** (an 8BitDo 64 over USB: eight keys, no X or Y) is not fully covered: in 128 of the 133 lines at least one
+button the game uses cannot be pressed on it, mostly C-Left and C-Right, which the automatic layout puts on Y and X (in 49 lines one of them is a core
+action). For such a player, give those buttons keys in that game's own `.pad` (its `[dock no sticks]`), as [A controller without
+sticks](#a-controller-without-sticks) shows: keys the game's line leaves free, since what the line puts on a key stays there. In `default.pad` that
+player needs only `sticks = off`.
+
 ## Controllers in the Dock
 
 Up to four players can play with the controllers connected to the Dock. Each controller the Dock reports as connected is a player. A controller with analog sticks can use one of them as the joystick: set **Stick** to L stick or R stick.

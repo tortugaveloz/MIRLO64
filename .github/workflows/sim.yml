@@ -99,6 +99,7 @@ jobs:
       - name: Controller profiles on the host
         run: |
           python3 lang/n64rt/test/padprof_test.py
+          python3 lang/n64rt/test/paddb_test.py
           python3 lang/n64rt/test/pkg_test.py
 
       - name: Pocket bridge queued reads
