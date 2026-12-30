@@ -75,6 +75,7 @@ module n64_video #(
     input  wire         vi_dedither,    // sys: and its dither filter (VI_CTRL bit 16)
     input  wire         vi_deblur,      // sys: the core's "Video settings" option "Deblur": the anti-alias and divot filters are bypassed (docs/video_options.md)
     input  wire         vi_out32,       // sys: the core's "Video settings" option "32-bit": no dedither, 8 bits a channel (full range, and a 32-bit picture's own low bits)
+    input  wire         vi_smooth,      // sys: soften the steps of a horizontally doubled picture (Smooth 2x)
     input  wire  [4:0]  crop_v,         // sys: the core's "Crop Vertical": lines of the picture blanked at its top and its
                                         //      bottom
     input  wire  [1:0]  crop_l,         // sys: and its pixels blanked at the picture's left edge
@@ -660,12 +661,14 @@ always_ff @(posedge clk_vid) begin blk_s <= {blk_s[0], vi_black || !running}; li
 logic [8:0] cv_s1, cv_s2;
 logic [9:0] crop_top, crop_bot, crop_rgt, crop_lft;
 wire  [9:0] cvl = wv_v ? {4'd0, cv_s2[4:0], 1'b0} : {5'd0, cv_s2[4:0]};   // (a field's lines, as the N64's: a woven frame's two each)
+// Right crop can exceed the end of a narrow VI window. A wrapped threshold would expose the whole line.
+wire [10:0] crop_rgt_diff = {1'b0, win_end[9:0]} - {8'd0, cv_s2[6:5], 1'b0};
 wire  [9:0] lin_v = wv_v ? {lin_s2, 1'b0} : {1'b0, lin_s2};
 always_ff @(posedge clk_vid) begin
     cv_s1 <= {crop_l, crop_r, crop_v}; cv_s2 <= cv_s1;
     crop_top <= py0_v + cvl;
     crop_bot <= py0_v + nr_v - cvl;
-    crop_rgt <= win_end[9:0] - {7'd0, cv_s2[6:5], 1'b0};
+    crop_rgt <= crop_rgt_diff[10] ? 10'd0 : crop_rgt_diff[9:0];
     crop_lft <= px0_v + {7'd0, cv_s2[8:7], 1'b0};
 end
 // the display line d shows the row fetched at d - 1, so its window is the lines py0 + 1 .. py0 + nr
@@ -696,15 +699,34 @@ logic [23:0] pix_d;
 wire  [7:0]  o_r = gam_s[1] ? gq_r : pix_d[23:16];
 wire  [7:0]  o_g = gam_s[1] ? gq_g : pix_d[15:8];
 wire  [7:0]  o_b = gam_s[1] ? gq_b : pix_d[7:0];
+
+// At X_SCALE 0.5 the video pipeline presents A A B B. On the first copy of B
+// the pads still hold the unmodified second copy of A. Replace only that first
+// B with their rounded mean. Gate on the preceding pixel's DE and crop as well
+// so no scanline, border or scaler word contributes to the next picture.
+(* preserve *) logic [1:0] smooth_s;
+logic smooth_f, smooth_d;
+always_ff @(posedge clk_vid) begin
+    smooth_s <= {smooth_s[0], vi_smooth};
+    if (rst_vid) smooth_f <= 0;
+    else if (vsync) smooth_f <= smooth_s[1];
+    if (ce) smooth_d <= smooth_f && !wv_v && xs_v == 11'h200 && !xa[9] && de_d && !cr_d;
+end
+function automatic logic [7:0] midpoint(input logic [7:0] a, b);
+    logic [8:0] sum;
+    sum = {1'b0, a} + {1'b0, b} + 9'd1;
+    return sum[8:1];
+endfunction
+
 always_ff @(posedge clk_vid) begin
     if (ce) begin
         de_d <= de; hs_d <= hsync; vs_d <= vsync; cr_d <= crop;
         pix_d <= pqx;
         gq_r <= gtab[pqx[23:16]]; gq_g <= gtab[pqx[15:8]]; gq_b <= gtab[pqx[7:0]];
         vga_de <= de_d; vga_hsync <= hs_d; vga_vsync <= vs_d;
-        vga_r <= !de_d || cr_d ? 8'd0 : o_r;
-        vga_g <= !de_d ? (vs_d ? 8'd0 : {1'b0, slot_v, 5'd0}) : cr_d ? 8'd0 : o_g;
-        vga_b <= !de_d || cr_d ? 8'd0 : o_b;
+        vga_r <= !de_d || cr_d ? 8'd0 : smooth_d ? midpoint(o_r, vga_r) : o_r;
+        vga_g <= !de_d ? (vs_d ? 8'd0 : {1'b0, slot_v, 5'd0}) : cr_d ? 8'd0 : smooth_d ? midpoint(o_g, vga_g) : o_g;
+        vga_b <= !de_d || cr_d ? 8'd0 : smooth_d ? midpoint(o_b, vga_b) : o_b;
     end
     // (a progressive frame's pixel stays on the pads two clocks: the second is skipped)
     vga_skip <= !ce && vga_de;

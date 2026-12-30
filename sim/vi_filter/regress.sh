@@ -75,6 +75,21 @@ TB_OUT32=1 TB_SHADOW=1 TB_RDY=25 run $T 6 1 30 320 1; TB_OUT32=1 TB_SHADOW=1 TB_
 TB_OUT32=1 TB_SHADOW=1 TB_SEQ=0,1,1,0,0 run $T 2 1 30 320
 # the VI blanked (H_START 0, an origin out of the RDRAM: the DMA reads nothing) after a picture: black, not the last row read on every line
 TB_BLANK=1 run $T 1 0 30 320; TB_BLANK=1 run $T 3 0 30 640p; TB_BLANK=1 run $T 3 0 30 640s
+# Smooth 2x: doubled pixels and both ends of a cropped, offset window. Other scales and woven frames pass through.
+TB_SMOOTH=1 run $T 1 1 35 320 1
+TB_SMOOTH=1 TB_PX0=17 TB_PW=600 TB_CROPL=2 TB_CROPR=1 TB_CROPV=4 run $T 3 1 30 320
+TB_SMOOTH=1 TB_OUT32=1 TB_SHADOW=1 TB_LOAD=5 run $T 5 0 30 320
+TB_SMOOTH=1 TB_DEBLUR=1 TB_BLANK=1 run $T 7 1 30 320 1
+TB_SMOOTH=1 TB_DEBLUR=1 TB_OUT32=1 TB_PX32=1 TB_PAL=1 run $T 2 1 30 320
+TB_SMOOTH=1 run $T 3 1 30 440 1
+TB_SMOOTH=1 run $T 4 0 30 640p
+TB_SMOOTH=1 TB_XS=200 run $T 5 1 30 640s
+# A right crop can cover a narrow picture, with or without Smooth 2x.
+TB_PW=3 TB_ROWS=8 TB_CROPR=2 run $T 8 0 30 320
+TB_SMOOTH=1 TB_PW=3 TB_ROWS=8 TB_CROPR=2 TB_DEBLUR=1 TB_OUT32=1 TB_PX32=1 run $T 2 0 0 320
+TB_SMOOTH=1 TB_PW=4 TB_ROWS=8 TB_CROPR=2 run $T 8 0 30 320
+TB_SMOOTH=1 TB_PX0=7 TB_PW=3 TB_ROWS=8 TB_CROPR=2 run $T 8 0 30 320
+TB_SMOOTH=1 TB_PX0=7 TB_PW=5 TB_ROWS=8 TB_CROPR=2 run $T 8 0 30 320
 # the runtime's fit of a window taller than the field (host test of lang/n64rt/n64rt_vifit.h)
 cc -O1 -o obj_vi/vifit_test vifit_test.c && n=$((n+1)) && { out=$(./obj_vi/vifit_test 2>&1); case "$out" in *"vifit: PASS"*) ;; *) echo "FAIL: vifit_test"; echo "$out" | tail -4; fail=$((fail+1));; esac; }
 # the scan-out's base of a serrated picture, field by field (rcp_vi.sv): the woven pitches keep the first field's, any other the field's own
