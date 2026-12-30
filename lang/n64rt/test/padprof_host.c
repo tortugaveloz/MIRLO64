@@ -58,6 +58,8 @@ int main(int argc, char **argv)
         printf("dock style %s %s %s %s\n", st[set.style[0]], st[set.style[1]], st[set.style[2]], st[set.style[3]]);
         printf("sticks %s %s %s %s\n", set.sticks[0] == 2 ? "off" : "on", set.sticks[1] == 2 ? "off" : "on", set.sticks[2] == 2 ? "off" : "on",
                set.sticks[3] == 2 ? "off" : "on");
+        printf("swap sticks %s %s %s %s\n", set.swap[0] == 2 ? "on" : "off", set.swap[1] == 2 ? "on" : "off", set.swap[2] == 2 ? "on" : "off",
+               set.swap[3] == 2 ? "on" : "off");
         return 0;
     }
     unsigned pl, k, j, s0, s1;
