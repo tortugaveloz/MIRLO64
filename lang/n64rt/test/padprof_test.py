@@ -1,0 +1,421 @@
+#!/usr/bin/env python3
+"""The controller profiles (../n64rt_padprof.h, through padprof_host.c) against a spec written here from docs/controllers.md ("Controller profiles") alone:
+its own parse of the files (regular expressions and dictionaries, not the C's tables) and pad_test.py's spec of the v1.0.2 mapping for what follows.
+    python3 padprof_test.py        (needs gcc)
+
+  1. cases worked out by hand: a profile and what the N64 controller must read (off-centre sticks, type 2 pads with stick bytes, players), and one or more
+     cases for each finding of the reviews (the game's file over default.pad in any section, the GameShark picker's Start, files too big, signs and
+     control characters, CR line ends, pads of other kinds)
+  2. the page's example, as written there: what its comments say, and the handheld's reach with the keys the Pocket has
+  3. no file, an empty file, a file of comments or of lines not understood: exactly the v1.0.2 mapping (pad_test.spec), all pad types and settings
+  4. random profiles (good and bad lines, sections, case, CR LF and CR, a byte order mark, control characters), one or two files, x random key words,
+     sticks, pad types, players and settings: C == spec"""
+import importlib.util, itertools, os, random, re, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+_spec = importlib.util.spec_from_file_location('pad_test', os.path.join(HERE, 'pad_test.py'))
+pad_test = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(pad_test)
+spec, K, N = pad_test.spec, pad_test.K, pad_test.N
+DOC = open(os.path.join(HERE, '..', '..', '..', 'docs', 'controllers.md')).read()
+
+# ---- the spec: docs/controllers.md, "Controller profiles" --------------------------------------------------------------------------------------
+FILE_MAX = 16 * 1024                                   # "A file over 16 KiB is not used at all"
+BUTTONS = {'a': 'A', 'b': 'B', 'z': 'Z', 'l': 'L', 'r': 'R', 'start': 'START', 'cup': 'CUP', 'cdown': 'CDOWN', 'cleft': 'CLEFT', 'cright': 'CRIGHT'}
+# the table at the top of the page: each N64 button's Pocket key (pad_test's key names)
+DEFAULT_KEY = {'A': 'A', 'B': 'B', 'Z': 'L1', 'L': 'L2', 'R': 'R1', 'START': 'start', 'CUP': 'R2', 'CDOWN': 'select', 'CLEFT': 'Y', 'CRIGHT': 'X'}
+KEYNAME = {'a': 'A', 'b': 'B', 'x': 'X', 'y': 'Y', 'l': 'L1', 'r': 'R1', 'zl': 'L2', 'zr': 'R2', 'select': 'select', 'start': 'start',
+           'l1': 'L1', 'r1': 'R1', 'l2': 'L2', 'r2': 'R2'}
+HANDHELD_KEYS = ['A', 'B', 'X', 'Y', 'L1', 'R1', 'select', 'start']      # "The handheld has no ZL or ZR"
+# an option -> (word, shift, width, {value: the menu option's value}): the menu's options of the same name (interact.json), in the fields
+# docs/mips.md gives them ("Controllers and settings")
+SETTINGS = {
+    'stick':      (1, 15, 5, {'dpad': 0, 'lstick': 1, 'rstick': 2, 'none': 3}),
+    'dpad':       (1, 22, 2, {'none': 0, 'dpad': 1, 'lstick': 2, 'rstick': 3}),
+    'cbuttons':   (1, 10, 5, {'none': 0, 'rstick': 1, 'lstick': 2, 'dpad': 3}),
+    'rmodifier':  (0, 10, 5, {'none': 0, 'facecbuttons': 1, 'face': 1, 'joystickhalfpress': 2, 'half': 2}),
+    'startmacro': (1, 0, 5, None),
+    'deadzone':   (1, 5, 5, None),
+}
+OTHER_NAMES = {'rasmodifier': 'rmodifier', 'stickdeadzone': 'deadzone'}     # "(or R as modifier)", "(or stick dead zone)"
+CHORDS = {frozenset(('cleft', 'cright')): 13, frozenset(('cdown', 'cup')): 14, frozenset(('cdown', 'cleft')): 15, frozenset(('cdown', 'cright')): 16,
+          frozenset(('cup', 'cleft')): 17, frozenset(('cup', 'cright')): 18, frozenset(('select', 'start')): 12}
+SECTIONS = ('all', 'pocket', 'dock', 'p1', 'p2', 'p3', 'p4')
+MENU_DEFAULT = (0, 3 << 5)                             # the menu's defaults (in bold on the page): every option at 0 but the dead zone, 10 % (3)
+
+
+def norm(s):
+    """'In names and in values that are words, case, spaces, - and _ do not matter'"""
+    return re.sub(r'[ \t\-_]', '', s).translate(str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'))
+
+
+def value_of(setting, val):
+    """an option's value as written -> the menu option's value, or None"""
+    if setting == 'deadzone':                          # "0 to 70 in steps of 5: one to three digits (no sign), with a % after them or not"
+        m = re.fullmatch(r'[ \t]*([0-9]{1,3})[ \t]*%?[ \t]*', val)
+        return int(m.group(1)) // 5 + 1 if m and int(m.group(1)) <= 70 and int(m.group(1)) % 5 == 0 else None
+    v = norm(val)
+    if setting == 'startmacro':                        # "(the two in either order)"
+        if v == 'none': return 0
+        parts = v.split('+')
+        return CHORDS.get(frozenset(parts)) if len(parts) == 2 else None
+    return SETTINGS[setting][3].get(v)
+
+
+def statement(val_key, val):
+    """a `name = value` -> ('btn', button, keys) or ('set', option, value), or None if it is not understood"""
+    key = OTHER_NAMES.get(norm(val_key), norm(val_key))
+    if key in BUTTONS:                                 # "several separated by ',', or none alone"
+        items = [norm(x) for x in val.split(',')]
+        if any(x not in KEYNAME and x != 'none' for x in items) or ('none' in items and len(items) > 1): return None
+        return ('btn', BUTTONS[key], frozenset(KEYNAME[x] for x in items if x != 'none'))
+    if key in SETTINGS:
+        x = value_of(key, val)
+        return None if x is None else ('set', key, x)
+    return None
+
+
+def parse(text):
+    """a file -> {section: {'btn': {button: keys}, 'set': {option: value}}}"""
+    out = {s: {'btn': {}, 'set': {}} for s in SECTIONS}
+    sec = 'all'
+    for i, line in enumerate(re.split(r'[\r\n]', text)):          # "Lines end with LF, CR LF or CR"
+        if i == 0: line = line.removeprefix('\ufeff')               # "a UTF-8 byte order mark at the start of the file is ignored"
+        line = re.split(r'[#;]', line, maxsplit=1)[0].strip(' \t')   # "# or ; starts a comment"
+        if not line: continue
+        if re.search(r'[\x00-\x08\x0a-\x1f\x7f]', line):            # "a control character such as a NUL": the line, or the section line and its lines
+            if line.startswith('['): sec = None
+            continue
+        if line.startswith('['):                                    # "A line may follow its section on the same line"
+            m = re.match(r'\[([^\]]*)\](.*)$', line)
+            sec = norm(m.group(1)) if m and norm(m.group(1)) in SECTIONS else None
+            line = m.group(2).strip(' \t') if m else ''
+            if not line: continue
+        if sec is None or '=' not in line: continue
+        st = statement(*line.split('=', 1))
+        if st: out[sec][st[0]][st[1]] = st[2]                      # "A later line for the same name in the same section replaces the earlier one"
+    return out
+
+
+def for_pad(prof, player, typ):
+    """one file worked out for a controller: [all], then [pocket] or [dock], then the player's -> (buttons, options)"""
+    kind = 'pocket' if typ == 1 else 'dock' if typ in (2, 3) else None
+    btn, st = {}, {}
+    for s in ('all', kind, 'p%d' % (player + 1)):
+        btn.update(prof[s]['btn']); st.update(prof[s]['set'])
+    return btn, st
+
+
+def expected(profs, player, keys, joy, s0, s1):
+    """what the N64 controller reads: the files in turn (default.pad, then the game's: what a later one sets replaces), then the v1.0.2 mapping
+    (pad_test.spec) with the keys the profile's buttons have and its options"""
+    typ = keys >> 28
+    if typ not in (1, 2, 3):                           # "[pocket] the Pocket's own buttons, [dock] the controllers in the Dock": nothing else
+        return spec(keys, joy, s0, s1)
+    btn, st = {}, {}
+    for p in profs:
+        b, o = for_pad(p, player, typ)
+        btn.update(b); st.update(o)
+    for name, x in st.items():
+        w, sh, width, _ = SETTINGS[name]
+        m = ((1 << width) - 1) << sh
+        if w == 0: s0 = (s0 & ~m) | x << sh
+        else: s1 = (s1 & ~m) | x << sh
+    src = {b: btn.get(b, {DEFAULT_KEY[b]}) for b in DEFAULT_KEY}
+    held = {n for n, bit in K.items() if keys >> bit & 1}
+    table = set(DEFAULT_KEY.values())
+    pressed = {b for b, ks in src.items() if ks & held}  # "each button is pressed by the keys the profile names ... a key no button has presses nothing"
+    sees = {h for h in held if h not in table} | {DEFAULT_KEY[b] for b in pressed}      # "the options then work on the buttons as the profile left them"
+    k2 = (keys & ~0xFFFF) | sum(1 << K[h] for h in sees) | (keys & (1 << 12 | 1 << 13))
+    return spec(k2, joy, s0, s1)
+
+
+def file_prof(text):
+    """a file as the runtime takes it: not used if it is over 16 KiB"""
+    return None if len(text.encode()) > FILE_MAX else parse(text)
+
+
+# ---- the C ---------------------------------------------------------------------------------------------------------------------------------------
+class C:
+    def __init__(self, tmp):
+        self.tmp, self.exe, self.n = tmp, os.path.join(tmp, 'padprof_host'), 0
+        subprocess.check_call(['gcc', '-O1', '-Wall', '-Wextra', '-Werror', '-o', self.exe, os.path.join(HERE, 'padprof_host.c')])
+
+    def file(self, text, name=None):
+        self.n += 1
+        p = os.path.join(self.tmp, name or 'f%d.pad' % self.n)
+        open(p, 'w', newline='').write(text)
+        return p
+
+    def run(self, cases, default=None, game=None, opts=()):
+        args = [self.exe] + list(opts) + (['-G', game] if game else []) + ([default] if default else [])
+        out = subprocess.run(args, input=''.join('%x %x %x %x %x\n' % c for c in cases), capture_output=True, text=True, check=True).stdout.split('\n')
+        if '-P' in opts: return [int(l, 16) for l in out[:len(cases)]]
+        return [tuple(int(x, 16) if i == 0 else int(x) for i, x in enumerate(l.split())) for l in out[:len(cases)]]
+
+
+b = lambda *ks: sum(1 << K[x] for x in ks)
+T1, T2, T3 = 1 << 28, 2 << 28, 3 << 28
+CENTRE = 0x80808080
+joy = lambda lx, ly, rx, ry: (lx & 255) | (ly & 255) << 8 | (rx & 255) << 16 | (ry & 255) << 24
+S_LSTICK = 1 << 15                                     # the menu: Stick = L stick
+GP_START = 1 << 9                                      # (n64rt_gspad.h: the picker's "play")
+
+
+class Test:
+    def __init__(self):
+        self.tmp = tempfile.mkdtemp()
+        self.c = C(self.tmp)
+        self.rng = random.Random(1064)
+        self.fails = 0
+        self.counts = {}
+
+    def fail(self, msg):
+        self.fails += 1
+        if self.fails <= 20: print(msg)
+
+    def count(self, what, n):
+        self.counts[what] = self.counts.get(what, 0) + n
+
+    def hand(self, label, texts, cases):
+        """cases (player, keys, joy, set0, set1, button, x, y) worked out by hand: C and the spec both give them. texts: (default.pad, game file), None for none"""
+        d, g = (self.c.file(t) if t is not None else None for t in texts)
+        profs = [p for p in (file_prof(t) if t is not None else None for t in texts) if p]
+        got = self.c.run([c[:5] for c in cases], d, g)
+        for c, gt in zip(cases, got):
+            w = expected(profs, *c[:5])
+            if gt != tuple(c[5:]) or w != tuple(c[5:]):
+                self.fail('HAND %s %s: C %s, spec %s, by hand %s' % (label, tuple('%x' % x for x in c[:5]), gt, w, c[5:]))
+        self.count('by hand', len(cases))
+
+    def against_spec(self, label, texts, cases):
+        d, g = (self.c.file(t) if t is not None else None for t in texts)
+        profs = [p for p in (file_prof(t) if t is not None else None for t in texts) if p]
+        got = self.c.run(cases, d, g)
+        for c, gt in zip(cases, got):
+            w = expected(profs, *c)
+            if gt != w: self.fail('MISMATCH %s: player %d keys %08x joy %08x set0 %08x set1 %08x: C %s, spec %s' % (label, *c, gt, w))
+        return len(cases)
+
+    # 1. by hand ------------------------------------------------------------------------------------------------------------------------------
+    def by_hand(self):
+        hand = ('# Banjo-Tooie: handheld C-Up on Select, C-Down on ZR; the Dock: Z on ZL, L on L, its D-pad on, no Start macro\n'
+                '[pocket]\nC-Up = Select\nC-Down = ZR\nr modifier = face C buttons\n'
+                '[dock]\r\nZ = ZL\r\nL = L\r\nd-pad = D-pad\r\nstart macro = none\r\nr modifier = none\r\n'
+                '[p2]\nstick = R stick\n')
+        self.hand('profile', (hand, None), [
+            (0, T1 | b('select'), CENTRE, 0, S_LSTICK, N['CUP'], 0, 0),               # Pocket: Select is C-Up
+            (0, T1 | b('R2'), CENTRE, 0, S_LSTICK, N['CDOWN'], 0, 0),                 # ZR is C-Down
+            (0, T1 | b('L1'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),                     # Z stays on L
+            (0, T1 | b('R1', 'X'), CENTRE, 0, S_LSTICK, N['CUP'], 0, 0),              # R + X: C-Up (R as modifier, face C buttons)
+            (0, T1 | b('up'), joy(0x80, 0x00, 0x80, 0x80), 0, S_LSTICK, 0, 0, 80),    # the Pocket's D-pad is the stick (no stick on type 1), no N64 D-pad
+            (0, T3 | b('L2'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),                     # Dock: ZL is Z
+            (0, T3 | b('L1'), CENTRE, 0, S_LSTICK, N['L'], 0, 0),                     # L is L
+            (0, T3 | b('select'), CENTRE, 0, S_LSTICK, N['CDOWN'], 0, 0),             # Select is C-Down (the [pocket] swap is not the Dock's)
+            (0, T3 | b('R1', 'X'), CENTRE, 1 << 10, S_LSTICK | 14, N['R'] | N['CRIGHT'], 0, 0),   # R is R, X C-Right: no modifier, whatever the menu says
+            (0, T3 | b('start'), CENTRE, 0, S_LSTICK | 14, N['START'], 0, 0),         # Start is Start, the menu's macro or not
+            (0, T3 | b('up'), CENTRE, 0, S_LSTICK, N['DUP'], 0, 0),                   # the Dock pad's D-pad is the N64's (stick centred)
+            (0, T3, joy(0xFF, 0x80, 0x80, 0x80), 0, S_LSTICK, 0, 80, 0),              # its left stick, full right
+            (0, T3, joy(0xC0, 0x40, 0x80, 0x80), 0, S_LSTICK, 0, 37, 37),             # 64 right, 64 up: r = 90, zone 16: 64 * 74 * 80 / (90 * 111) = 37
+            (0, T2, joy(0x80, 0xFF, 0x80, 0x80), 0, S_LSTICK, 0, 0, -80),             # a type 2 pad with stick bytes: believed (down)
+            (0, T2 | b('left'), joy(0, 0, 0, 0), 0, S_LSTICK, N['DLEFT'], -80, 0),    # a type 2 pad sending 0: the D-pad is the stick and the N64's D-pad
+            (1, T3, joy(0x80, 0x80, 0x00, 0x80), 0, S_LSTICK, 0, -80, 0),             # player 2: R stick
+            (1, T3, joy(0x00, 0x80, 0x80, 0x80), 0, S_LSTICK, 0, 0, 0),               # player 2's left stick moves nothing
+            (2, T3, joy(0x00, 0x80, 0x80, 0x80), 0, S_LSTICK, 0, -80, 0),             # player 3: the left stick
+        ])
+        # review 2, M6: what the game's file sets beats default.pad in any section (not only the same one)
+        self.hand('M6 game [all] over default [dock]', ('[dock]\nZ = ZL\n', '[all]\nZ = L\n'), [
+            (1, T3 | b('L1'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),                     # the Dock pad's L is Z (the game's [all])
+            (1, T3 | b('L2'), CENTRE, 0, S_LSTICK, N['L'], 0, 0),                     # ZL is L again: default.pad's Z = ZL is replaced, L keeps its key
+            (0, T1 | b('L1'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),
+        ])
+        self.hand('M6 game [all] over default [p1]', ('[p1]\nZ = none\n', '[all]\nZ = L\n'), [
+            (0, T1 | b('L1'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),                     # player 1's Z is the game's, not default.pad's none
+            (0, T3 | b('L1'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),
+        ])
+        self.hand('M6 options too', ('[p2]\nstart macro = none\nstick = R stick\n', 'start macro = C-Down + C-Up\n'), [
+            (1, T3 | b('select', 'R2'), CENTRE, 0, S_LSTICK, N['START'], 0, 0),      # the game's macro (in [all]) over default.pad's [p2] none
+            (1, T3, joy(0x80, 0x80, 0x00, 0x80), 0, S_LSTICK, 0, -80, 0),             # default.pad's [p2] stick stays: the game does not set it
+        ])
+        self.hand('within a file the player wins', ('[p1]\nZ = R\n[all]\nZ = ZL\n[dock]\nZ = A\n', None), [
+            (0, T3 | b('R1'), CENTRE, 0, S_LSTICK, N['Z'] | N['R'], 0, 0),            # [p1] over [dock] over [all], whatever their order in the file
+            (1, T3 | b('A'), CENTRE, 0, S_LSTICK, N['Z'] | N['A'], 0, 0),             # player 2's Dock pad: [dock]
+            (1, T1 | b('L2'), CENTRE, 0, S_LSTICK, N['Z'] | N['L'], 0, 0),            # player 2 on the Pocket's keys: [all]
+        ])
+        # review 2, LOW: numbers with a sign or two numbers, control characters, CR line ends, a mark that is not at the start, other kinds of pad
+        self.hand('control characters', (None, 'Z = ZL\x00junk\n[dock\x01]\nA = B\n[pocket]\nB = A\n'), [
+            (0, T1 | b('L2'), CENTRE, 0, S_LSTICK, N['L'], 0, 0),                     # "Z = ZL<NUL>junk": not understood, ZL stays L
+            (0, T3 | b('A'), CENTRE, 0, S_LSTICK, N['A'], 0, 0),                      # the section line with a control character and its line: skipped
+            (0, T1 | b('A'), CENTRE, 0, S_LSTICK, N['B'] | N['A'], 0, 0),             # [pocket] B = A: A is B (and A)
+        ])
+        self.hand('CR line ends', ('[dock]\rZ = ZL\rL = L\r[pocket]\rZ = R\r', None), [
+            (0, T3 | b('L2'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),                     # an old Mac's file is lines too
+            (0, T3 | b('L1'), CENTRE, 0, S_LSTICK, N['L'], 0, 0),
+            (0, T1 | b('R1'), CENTRE, 0, S_LSTICK, N['Z'] | N['R'], 0, 0),
+        ])
+        self.hand('a mark not at the start', ('Z = R\n\ufeffA = B\n', None), [
+            (0, T1 | b('B'), CENTRE, 0, S_LSTICK, N['B'], 0, 0),                      # the second line's name is not "A": not understood
+            (0, T1 | b('R1'), CENTRE, 0, S_LSTICK, N['Z'] | N['R'], 0, 0),
+        ])
+        self.hand('R as modifier after a swap', ('A = B\nB = A\n', None), [         # "Face C buttons turns the keys of C-Right, B, C-Left and A (wherever
+            (0, T1 | b('R1', 'B'), CENTRE, 1 << 10, S_LSTICK, N['CRIGHT'], 0, 0),     #  the profile put them) into C-Up, C-Down, C-Left and C-Right"
+            (0, T1 | b('R1', 'A'), CENTRE, 1 << 10, S_LSTICK, N['CDOWN'], 0, 0),
+            (0, T1 | b('R1', 'X'), CENTRE, 1 << 10, S_LSTICK, N['CUP'], 0, 0),
+        ])
+        self.hand('other kinds of pad', ('Z = ZL\n', None), [
+            (0, b('L2'), CENTRE, 0, S_LSTICK, N['L'], 0, 0),                          # KEY_TYPE 0, 4, 5: no profile (v1.0.2: ZL is L)
+            (0, 4 << 28 | b('L2'), CENTRE, 0, S_LSTICK, N['L'], 0, 0),
+            (0, 5 << 28 | b('L2'), CENTRE, 0, S_LSTICK, N['L'], 0, 0),
+            (0, T1 | b('L2'), CENTRE, 0, S_LSTICK, N['Z'] | N['L'], 0, 0),            # the Pocket's: ZL is Z, and L (not named: its key stays ZL)
+        ])
+        # review 2, LOW: a number with a sign, or two numbers, is not understood (it was read as 70 and 15); "070" is 70, "75" is too much. Each player's
+        # dead zone is worked out here by hand as the menu's value the line stands for, and the mapping is then pad_test.spec's with that value
+        dz = (None, 'dead zone = -70\nstick dead zone = 1%5\ndead zone = 0025\n[p2]\ndead zone = 070 %\n[p3]\ndead zone = 75\n[p4]\ndead zone = 0\n')
+        cases = [(p, T3, joy(0xC0, 0x80, 0x80, 0x80), 0, S_LSTICK | 3 << 5) for p in range(4)]
+        menu_dz = [3, 15, 3, 1]                          # player 1: none of its lines (four digits: not understood; the menu's 10 %), 2: 70 % (15), 3: 75 not understood (10 %), 4: 0 % (1)
+        want = [spec(T3, c[2], 0, S_LSTICK | z << 5) for c, z in zip(cases, menu_dz)]
+        got = self.c.run(cases, None, self.c.file(dz[1]))
+        for c, gt, w in zip(cases, got, want):
+            sp = expected([parse(dz[1])], *c)
+            if gt != w or sp != w: self.fail('HAND dead zone %s: C %s, spec %s, by hand %s' % (c, gt, sp, w))
+        self.count('by hand', len(cases))
+        # review 2, H1 / LOW: a file over 16 KiB is not used at all (no cut tail parsed as the file's end); 16 KiB exactly is
+        line = 'Z = ZL\n'
+        fit = '#' * (FILE_MAX - len(line) - 1) + '\n' + line
+        big = '#' * (FILE_MAX - len(line)) + '\n' + line
+        cut = '#' * (FILE_MAX - 5) + '\nZ = L2\n'             # (the 16 KiB boundary inside "Z = L2": all or nothing, never "Z = L")
+        assert len(fit) == FILE_MAX and len(big) == FILE_MAX + 1
+        self.hand('16 KiB exactly', (fit, None), [(0, T1 | b('L2'), CENTRE, 0, S_LSTICK, N['Z'] | N['L'], 0, 0)])
+        self.hand('over 16 KiB', (big, None), [(0, T1 | b('L2'), CENTRE, 0, S_LSTICK, N['L'], 0, 0)])
+        self.hand('over 16 KiB, cut in a line', (None, cut), [(0, T1 | b('L1'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),
+                                                               (0, T1 | b('L2'), CENTRE, 0, S_LSTICK, N['L'], 0, 0)])
+        self.hand('a big file and a good one', (big, 'A = B\n'), [(0, T1 | b('L2'), CENTRE, 0, S_LSTICK, N['L'], 0, 0),
+                                                                   (0, T1 | b('B'), CENTRE, 0, S_LSTICK, N['A'] | N['B'], 0, 0)])
+
+    # review 2, M2: no profile keeps the player in the GameShark picker: the Start key always plays
+    def picker(self):
+        traps = ['[p1]\nStart = none\nB = none\nstart macro = none\n', '[pocket]\nC-Up = Start\nstart macro = C-Down + C-Up\n',
+                 'Start = ZR\nA = Start\nB = Start\n', '[dock]\nStart = none\n[pocket]\nStart = Select\n']
+        n = 0
+        for t in traps:
+            cases = []
+            for typ in (T1, T3):
+                for combo in range(0, 1 << 12, 7):            # (the other keys, a sample of their combinations)
+                    keys = typ | b('start') | sum(1 << bit for i, bit in enumerate((0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)) if combo >> i & 1)
+                    for s1 in (S_LSTICK, S_LSTICK | 14, 12):
+                        cases.append((0, keys, CENTRE, 0, s1))
+            got = self.c.run(cases, None, self.c.file(t), opts=['-P'])
+            for c, g in zip(cases, got):
+                if not g & GP_START: self.fail('PICKER %r: keys %08x set1 %08x: no "play" (%x)' % (t, c[1], c[4], g))
+            n += len(cases)
+        self.count('the picker', n)
+
+    # 2. the page's example ---------------------------------------------------------------------------------------------------------------------
+    def doc_example(self):
+        ex = re.search(r'### The file\n\n```\n(.*?)```', DOC, re.S).group(1)
+        prof = parse(ex)
+        m0, m1 = MENU_DEFAULT
+        # the handheld (the menu at its defaults): every N64 button but L, and no N64 D-pad, with the keys the handheld has; Start is Select + Start
+        reach = 0
+        cases = []
+        for n in range(1, 3):
+            for combo in itertools.combinations(HANDHELD_KEYS, n):
+                cases.append((0, T1 | b(*combo), 0, m0, m1))
+        got = self.c.run(cases, self.c.file(ex))
+        for c, g in zip(cases, got):
+            if g != expected([prof], *c): self.fail('DOC EXAMPLE handheld %08x: C %s, spec %s' % (c[1], g, expected([prof], *c)))
+            reach |= g[0]
+        want = sum(N[x] for x in ('A', 'B', 'Z', 'R', 'START', 'CUP', 'CDOWN', 'CLEFT', 'CRIGHT'))
+        if reach != want: self.fail('DOC EXAMPLE handheld: the buttons reached %04x, the page says %04x (every button but L and the D-pad)' % (reach, want))
+        self.count('the page\'s example', len(cases))
+        self.hand('page example', (ex, None), [
+            (0, T1 | b('select', 'start'), 0, m0, m1, N['START'], 0, 0),               # the handheld: Select + Start is Start
+            (0, T1 | b('start'), 0, m0, m1, N['CUP'], 0, 0),                           # Start alone is C-Up
+            (0, T1 | b('up'), 0, m0, m1, 0, 0, 80),                                    # the D-pad is the joystick
+            (0, T3, joy(0x80, 0x00, 0x80, 0x80), m0, m1, 0, 0, 80),                    # the Dock: the left stick is the joystick (stick = L stick)
+            (0, T3 | b('up'), CENTRE, m0, m1, N['DUP'], 0, 0),                         # its D-pad the N64's D-pad, not the joystick
+            (0, T3 | b('L2'), CENTRE, m0, m1, N['Z'], 0, 0),                           # Z on ZL
+            (1, T3 | b('L1'), CENTRE, m0, m1, N['L'], 0, 0),                           # L on L
+            (0, T3, joy(0x80, 0x80, 0xFF, 0x80), m0, m1, N['CRIGHT'], 0, 0),           # the right stick: C buttons
+            (0, T3 | b('start'), CENTRE, m0, m1 | 14, N['START'], 0, 0),               # Start plain, whatever the menu's macro
+            (2, T3 | b('R1', 'A'), CENTRE, 1 << 10, m1, N['R'] | N['A'], 0, 0),       # R plain, whatever the menu's modifier
+            (0, T3 | b('R2'), CENTRE, m0, m1, N['CUP'], 0, 0),                         # C-Up still on ZR
+        ])
+
+    # 3. no profile -----------------------------------------------------------------------------------------------------------------------------
+    def no_profile(self):
+        rng = self.rng
+        words = list(pad_test.words(rng))
+        self.sets = list(pad_test.settings())
+        base = [(rng.randrange(4), k, j, s0, s1) for k, j in words for s0, s1 in rng.sample(self.sets, 4) + [(0, 0)]]
+        n = self.against_spec('no file', (None, None), base)
+        for i in range(0, len(base), 997):              # (and the spec's own: v1.0.2 itself)
+            if expected([], *base[i]) != spec(*base[i][1:]): self.fail('SPEC no profile is not v1.0.2: %s' % (base[i],))
+        for label, text in (('empty', ''), ('comments', '# nothing\n; nothing\n\n   \n'),
+                            ('not understood', '[nowhere]\nZ = ZL\n[dock]\nZ = W\nstick = up\nfoo\ndead zone = -10\nA = none, B\n')):
+            n += self.against_spec(label, (text, None), base[::7])
+            n += self.against_spec(label + ' (the game\'s)', (None, text), base[3::11])
+        self.count('without a profile', n)
+
+    # 4. random profiles ------------------------------------------------------------------------------------------------------------------------
+    def rnd_profile(self):
+        rng = self.rng
+        btn_names = ['A', 'B', 'Z', 'L', 'R', 'Start', 'C-Up', 'C-Down', 'C-Left', 'C-Right', 'c up', 'C_RIGHT', 'cdown', 'c-d-o-w-n']
+        key_names = ['A', 'B', 'X', 'Y', 'L', 'R', 'ZL', 'ZR', 'Select', 'Start', 'none', 'L1', 'r2', 'z l', 'W', '', 'NONE']
+        set_vals = {'stick': ['D-pad', 'L stick', 'R stick', 'none', 'up'], 'd-pad': ['none', 'D-pad', 'L stick', 'R stick', 'x'],
+                    'c buttons': ['none', 'D-pad', 'L stick', 'R stick'], 'r modifier': ['none', 'Face C buttons', 'face', 'half', 'Joystick half press', 'full'],
+                    'R as modifier': ['face', 'none'], 'start macro': ['none', 'C-Down + C-Up', 'C-Up+C-Down', 'C-Left + C-Right', 'C-Down + C-Left',
+                                                                       'C-Down + C-Right', 'C-Up + C-Left', 'C-Up + C-Right', 'Select + Start', 'start+select',
+                                                                       'C-Up + C-Up', 'C-Up', 'C-Up + C-Down + C-Left'],
+                    'dead zone': ['0', '10%', '25', '70 %', ' 35 % ', '75', '7', '010', 'ten', '-10', '1 5', '1%5', '+10', '%10', '1000', '10%%', '0025', '025'],
+                    'stick dead zone': ['30'], 'deadzone': ['5'], 'rasmodifier': ['half'], 'r_modifier': ['face']}
+        lines = []
+        if rng.random() < .2: lines.append('\ufeff# a profile')
+        for _ in range(rng.randrange(1, 14)):
+            r = rng.random()
+            if r < .2:
+                lines.append('[%s]' % rng.choice(['pocket', 'dock', 'all', 'p1', 'p2', 'p3', 'p4', 'Dock', ' pocket ', 'P 3', 'p_2', 'handheld', 'nowhere', '',
+                                                  'dock] [pocket', 'p5', 'do\x01ck'])
+                             + rng.choice(['', '', '', ' Z = ZL', ' stick = R stick', '  C-Up = Start', ' junk']))
+            elif r < .6:
+                ks = rng.sample(key_names, rng.choice((1, 1, 1, 2, 3)))
+                lines.append('%s = %s' % (rng.choice(btn_names), rng.choice((',', ' , ', ',', ' / ')).join(ks)))
+            elif r < .9:
+                s = rng.choice(list(set_vals))
+                lines.append('%s=%s' % (s, rng.choice(set_vals[s])))
+            elif r < .94: lines.append('# ' + rng.choice(btn_names) + ' = ZL')
+            else: lines.append(rng.choice(['garbage', 'Z', '= ZL', 'Z = ZL # comment', 'Z = ZL ; comment', 'stick = L stick   ', 'Z = ZL\x00junk', 'A =\x7fB',
+                                           'Z = ZL = L', '\tZ\t=\tZL\t', 'Z = ZL\x0b']))
+        eol = rng.choice(('\n', '\r\n', '\r'))
+        return eol.join(lines) + (eol if rng.random() < .7 else '')
+
+    def random_cases(self, n):
+        rng = self.rng
+        sticks = [CENTRE, 0, 0xFFFFFFFF, joy(0xFF, 0x80, 0x80, 0x80), joy(0x80, 0x00, 0x30, 0xD0), joy(0x20, 0xE0, 0xFF, 0x00), joy(0xA0, 0x60, 0x80, 0x80)]
+        cases = []
+        for _ in range(n):
+            typ = rng.choice((0, 1, 1, 2, 2, 3, 3, 4))
+            k = typ << 28 | rng.getrandbits(16) & ~(1 << 12 | 1 << 13) if rng.random() < .5 else typ << 28 | rng.choice([0] + [1 << x for x in K.values()])
+            s0, s1 = rng.choice(self.sets) if rng.random() < .7 else (rng.getrandbits(32), rng.getrandbits(32))
+            cases.append((rng.randrange(4), k, rng.choice(sticks) if rng.random() < .7 else rng.getrandbits(32), s0, s1))
+        return cases
+
+    def random(self):
+        n = 0
+        for i in range(1500):
+            two = i % 3 == 2
+            texts = (self.rnd_profile(), self.rnd_profile()) if two else (self.rnd_profile(), None) if i % 3 else (None, self.rnd_profile())
+            n += self.against_spec('random %d%s' % (i, ' (two files)' if two else ''), texts, self.random_cases(200))
+        self.count('with random profiles', n)
+
+    def main(self):
+        self.by_hand()
+        self.picker()
+        self.doc_example()
+        self.no_profile()
+        self.random()
+        print('padprof_test: %s: %s' % (', '.join('%d %s' % (v, k) for k, v in self.counts.items()), 'FAIL (%d)' % self.fails if self.fails else 'PASS'))
+        return 1 if self.fails else 0
+
+
+if __name__ == '__main__':
+    sys.exit(Test().main())
