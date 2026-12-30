@@ -97,10 +97,12 @@ start macro = C-Down + C-Up
 | `[all]` (also the lines before any section) | every controller: the Pocket's buttons and the Dock's controllers (not a keyboard or a mouse) |
 | `[pocket]` | the Pocket's own buttons |
 | `[dock]` | the controllers in the Dock |
+| `[dock n64]`, `[dock modern]` | the controllers in the Dock of the players whose [Dock style](#two-kinds-of-dock-controller) is that one |
+| `[dock no sticks]` | the controllers in the Dock [without sticks](#a-controller-without-sticks) |
 | `[p1]` ... `[p4]` | one player, whatever the controller |
 
-Within a file they apply in that order, each over the one before: `[all]`, then `[pocket]` or `[dock]`, then the player's. A line may follow its section on the
-same line (`[dock] Z = ZL`).
+Within a file they apply in that order, each over the one before: `[all]`, then `[pocket]`, or `[dock]` and then at most one of `[dock n64]`, `[dock modern]`
+and `[dock no sticks]`, then the player's. A line may follow its section on the same line (`[dock] Z = ZL`).
 
 **Buttons**: `A`, `B`, `Z`, `L`, `R`, `Start`, `C-Up`, `C-Down`, `C-Left`, `C-Right` = the controller's keys that press it: `A`, `B`, `X`, `Y`, `L`, `R`, `ZL`, `ZR`,
 `Select`, `Start` (`L1`, `R1`, `L2`, `R2` are other names for `L`, `R`, `ZL`, `ZR`), several separated by `,` (`Z = ZL, L`), or `none` alone. The handheld has
@@ -122,6 +124,84 @@ the buttons as the profile left them: the Start macro's C-Down + C-Up is the key
 
 They do what the menu's options of the same name do. So `d-pad = D-pad` under `[dock]` gives the Dock's controllers the Nintendo 64's D-pad while the handheld's
 D-pad stays the joystick. Set `stick` too in `[dock]`: the menu's default, D-pad, would leave a Dock controller's stick unused.
+
+### Two kinds of Dock controller
+
+Controllers for the Dock come in two shapes:
+
+* **N64-shaped** (the 8BitDo 64, the Nintendo Switch Online N64 controller): A and B, no X or Y. The 8BitDo 64's Z trigger arrives as `ZL`, its L as `L`,
+  and its C buttons as the right stick.
+* **Modern** (the Switch Pro controller, an Xbox controller): A, B, X and Y, `L` and `R` above `ZL` and `ZR` triggers, two sticks.
+
+The core cannot tell them apart: the Dock tells it only whether a controller has sticks, the same for both shapes, and not its maker or model. One `[dock]`
+layout serves both in most games: the keys an N64-shaped controller has keep their Nintendo 64 meaning, and X, Y, ZR and Select, which it has not (or has as
+extra buttons), add what a modern controller wants. A game that needs a layout of its own for each shape (a shooter with movement on the left stick and looking
+on the right for a modern controller) can have one, for the players who say which shape they have:
+
+* `dock style = n64` or `dock style = modern`, in `[all]`, `[dock]` or a player's section, says which shape the Dock's controllers are, or that player's. In a
+  file the player's section beats `[dock]`, which beats `[all]`; the game's file beats `default.pad`, as with every line. With neither, the player has **no**
+  style, and gets `[dock]` alone. In `[pocket]` or a `[dock ...]` section the line is not understood (the handheld has no Dock style).
+* `[dock n64]` is for the Dock's controllers of the players whose style is `n64`, `[dock modern]` for those whose style is `modern`. Each comes after `[dock]`.
+
+```
+# default.pad: player 1 has a Switch Pro controller, player 2 an 8BitDo 64
+[p1]
+dock style = modern
+[p2]
+dock style = n64
+[p3]
+sticks = off            # a controller connected by USB (below)
+
+# A game's file, for every shape: the left stick is the joystick and the right stick the C buttons,
+# Z on both triggers, L on L, C-Up on the right stick only
+[dock]
+stick = L stick
+c buttons = R stick
+Z = ZL, ZR
+L = L
+C-Up = none
+
+# A modern controller: move with the left stick (the C buttons), look with the right (the joystick)
+[dock modern]
+stick = R stick
+c buttons = L stick
+```
+
+The Dock style cannot change while a game runs: there is no menu entry for it, and no key combination switches it. Every key a Nintendo 64-shaped controller
+has can reach the game, in some combination; the stick clicks (L3, R3), which no game sees, are only on modern controllers. Change the file and choose Restart
+Game.
+
+### A controller without sticks
+
+A Dock controller **has no sticks** when:
+
+* its player's `sticks = off` (or `sticks = on`, the default), in the same sections as `dock style` and with the same precedence; or
+* it is a controller the Dock reports without sticks and its stick bytes are all 0 or all 1, as the core's own mapping takes it (with other bytes the core
+  reads its sticks, and so does a profile).
+
+A controller connected by USB or by a 2.4 GHz adapter has sticks that do not work (see [known problems](#known-problems)), and the core cannot tell: over USB
+the Dock drops the four high bits of a stick's X axis, so the X it gets repeats 16 times across the stick's travel, and a stick at rest reads the same as a
+working stick pushed to one side. Give such a controller's player `sticks = off` in `default.pad`.
+
+A controller without sticks gets `[dock no sticks]` instead of `[dock n64]` or `[dock modern]`, whatever its player's style: `[all]`, `[dock]`, `[dock no sticks]`,
+its player's. Then, after everything else (the files, the database and the menu):
+
+* no option reads a stick: **Stick** set to a stick is D-pad (the D-pad moves the joystick, as the Pocket's own D-pad does), and **C buttons** or **D-pad** set
+  to a stick are None. **D-pad** set to D-pad stays: the D-pad then moves the joystick and presses the Nintendo 64's D-pad too;
+* if **C buttons** was a stick, each C button (C-Up, C-Down, C-Left, C-Right in turn) that no key presses gets one: its key in the table at the top of this page
+  (ZR, Select, Y, X) if that key is free -- no other button has it, or each that has it has another key too (it then loses this one) --, else the first of ZR,
+  Select, Y, X that is free, else its own key in the table, shared with the buttons on it.
+
+So the game's `[dock]` above gives player 3 C-Up on ZR, and Z on ZL only. `sticks = off` alone is a profile for that player's Dock controller (the rules above
+and nothing else); a controller the Dock reports without sticks has a profile, and these rules, only when a line is for it.
+
+```
+# The same game's file: without sticks, C-Up on R, R on ZR, Z on ZL
+[dock no sticks]
+C-Up = R
+R = ZR
+Z = ZL
+```
 
 Leave the Pocket's Controls menu (the Pocket's own per-game button mapping) at its default for a game that has a profile: the Controls menu comes first, for every
 controller, and the profile on top of it. The core cannot see what the Controls menu did, so a profile that names a key the menu moved names the wrong one.
@@ -162,7 +242,7 @@ Up to four players can play with the controllers connected to the Dock. Each con
 
 ### Known problems
 
-* **The joystick of any controller works only over Bluetooth.** Over USB, the Dock does not send the four most significant bits of the joystick's X axis, so the joystick cannot work properly. If you need the joystick, connect the controller by Bluetooth; over USB, use the D-pad.
+* **The joystick of any controller works only over Bluetooth.** Over USB, the Dock does not send the four most significant bits of the joystick's X axis, so the joystick cannot work properly. If you need the joystick, connect the controller by Bluetooth; over USB, use the D-pad. With [controller profiles](#a-controller-without-sticks), `sticks = off` for that player keeps the sticks out of its layout and puts each C button on a key.
 * All the problems on this page have been reported to Analogue Support.
 
 ## Controllers on the Analogizer

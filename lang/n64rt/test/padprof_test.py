@@ -39,7 +39,11 @@ SETTINGS = {
 OTHER_NAMES = {'rasmodifier': 'rmodifier', 'stickdeadzone': 'deadzone'}     # "(or R as modifier)", "(or stick dead zone)"
 CHORDS = {frozenset(('cleft', 'cright')): 13, frozenset(('cdown', 'cup')): 14, frozenset(('cdown', 'cleft')): 15, frozenset(('cdown', 'cright')): 16,
           frozenset(('cup', 'cleft')): 17, frozenset(('cup', 'cright')): 18, frozenset(('select', 'start')): 12}
-SECTIONS = ('all', 'pocket', 'dock', 'p1', 'p2', 'p3', 'p4')
+SECTIONS = ('all', 'pocket', 'dock', 'p1', 'p2', 'p3', 'p4', 'dockn64', 'dockmodern', 'docknosticks')
+STYLES = ('n64', 'modern')                             # "dock style = n64 or dock style = modern"
+STICKS = ('on', 'off')                                 # "sticks = off (or sticks = on, the default), in the same sections as dock style"
+STYLE_IN = ('all', 'dock', 'p1', 'p2', 'p3', 'p4')     # "in [all], [dock] or a player's section"; "In [pocket] or a [dock ...] section ... not understood"
+C_ORDER = ('CUP', 'CDOWN', 'CLEFT', 'CRIGHT')          # "C-Up, C-Down, C-Left, C-Right in turn""
 MENU_DEFAULT = (0, 3 << 5)                             # the menu's defaults (in bold on the page): every option at 0 but the dead zone, 10 % (3)
 
 
@@ -62,8 +66,12 @@ def value_of(setting, val):
 
 
 def statement(val_key, val):
-    """a `name = value` -> ('btn', button, keys) or ('set', option, value), or None if it is not understood"""
+    """a `name = value` -> ('btn', button, keys), ('set', option, value) or ('style', None, n64 | modern), or None if it is not understood"""
     key = OTHER_NAMES.get(norm(val_key), norm(val_key))
+    if key == 'dockstyle':
+        return ('style', None, norm(val)) if norm(val) in STYLES else None
+    if key == 'sticks':
+        return ('sticks', None, norm(val)) if norm(val) in STICKS else None
     if key in BUTTONS:                                 # "several separated by ',', or none alone"
         items = [norm(x) for x in val.split(',')]
         if any(x not in KEYNAME and x != 'none' for x in items) or ('none' in items and len(items) > 1): return None
@@ -75,8 +83,8 @@ def statement(val_key, val):
 
 
 def parse(text):
-    """a file -> {section: {'btn': {button: keys}, 'set': {option: value}}}"""
-    out = {s: {'btn': {}, 'set': {}} for s in SECTIONS}
+    """a file -> {section: {'btn': {button: keys}, 'set': {option: value}, 'style': n64 | modern | None}}"""
+    out = {s: {'btn': {}, 'set': {}, 'style': None, 'sticks': None} for s in SECTIONS}
     sec = 'all'
     for i, line in enumerate(re.split(r'[\r\n]', text)):          # "Lines end with LF, CR LF or CR"
         if i == 0: line = line.removeprefix('\ufeff')               # "a UTF-8 byte order mark at the start of the file is ignored"
@@ -92,17 +100,52 @@ def parse(text):
             if not line: continue
         if sec is None or '=' not in line: continue
         st = statement(*line.split('=', 1))
-        if st: out[sec][st[0]][st[1]] = st[2]                      # "A later line for the same name in the same section replaces the earlier one"
+        if st and st[0] in ('style', 'sticks'):
+            if sec in STYLE_IN: out[sec][st[0]] = st[2]
+        elif st: out[sec][st[0]][st[1]] = st[2]                    # "A later line for the same name in the same section replaces the earlier one"
     return out
 
 
-def for_pad(prof, player, typ):
-    """one file worked out for a controller: [all], then [pocket] or [dock], then the player's -> (buttons, options)"""
-    kind = 'pocket' if typ == 1 else 'dock' if typ in (2, 3) else None
-    btn, st = {}, {}
-    for s in ('all', kind, 'p%d' % (player + 1)):
+def style(profs, player, what='style'):
+    """a player's Dock style (or 'sticks'): in a file the player's section over [dock] over [all]; the game's file over default.pad; none (on) with neither"""
+    out = None if what == 'style' else 'on'
+    for prof in profs:
+        mine = [prof[s][what] for s in ('all', 'dock', 'p%d' % (player + 1)) if prof[s][what]]
+        if mine: out = mine[-1]
+    return out
+
+
+def for_pad(prof, player, typ, variant=None):
+    """one file worked out for a controller: [all], then [pocket], or [dock] and its variant ([dock n64], [dock modern], [dock no sticks], or none), then
+    the player's -> (buttons, options, whether any of these sections has a line)"""
+    kinds = ('pocket',) if typ == 1 else ('dock',) + (('dock' + variant,) if variant else ()) if typ in (2, 3) else ()
+    btn, st, on = {}, {}, False
+    for s in ('all',) + kinds + ('p%d' % (player + 1),):
         btn.update(prof[s]['btn']); st.update(prof[s]['set'])
-    return btn, st
+        on = on or bool(prof[s]['btn'] or prof[s]['set'])
+    return btn, st, on
+
+
+def stickless(profs, player, typ, joy):
+    """("A Dock controller has no sticks when its player's sticks are off, or it is a controller the Dock reports without sticks (KEY_TYPE 2) whose stick
+    bytes are all 0 or all 1")"""
+    return typ in (2, 3) and (style(profs, player, 'sticks') == 'off' or typ == 2 and joy in (0, 0xFFFFFFFF))
+
+
+def give_c_keys(src):
+    """("each C button (C-Up, C-Down, C-Left, C-Right in turn) that no key presses gets one: its key in the table at the top of this page (ZR, Select, Y, X) if
+    that key is free -- no other button has it, or each that has it has another key too (it then loses this one) --, else the first of ZR, Select, Y, X
+    that is free, else its own key in the table, shared with the buttons on it")"""
+    for c in C_ORDER:
+        if src[c]: continue
+        got = None
+        for key in [DEFAULT_KEY[c]] + [DEFAULT_KEY[x] for x in C_ORDER]:
+            if all(not (key in ks and ks <= {key}) for o, ks in src.items() if o != c):
+                got = key; break
+        if got:
+            for o in src: src[o] = src[o] - {got}
+        else: got = DEFAULT_KEY[c]
+        src[c] = {got}
 
 
 def expected(profs, player, keys, joy, s0, s1):
@@ -111,16 +154,29 @@ def expected(profs, player, keys, joy, s0, s1):
     typ = keys >> 28
     if typ not in (1, 2, 3):                           # "[pocket] the Pocket's own buttons, [dock] the controllers in the Dock": nothing else
         return spec(keys, joy, s0, s1)
-    btn, st = {}, {}
+    btn, st, on = {}, {}, False
+    less = stickless(profs, player, typ, joy)
+    var = 'nosticks' if less else style(profs, player)  # ("[dock no sticks] instead of [dock n64] or [dock modern], whatever its Dock style")
     for p in profs:
-        b, o = for_pad(p, player, typ)
-        btn.update(b); st.update(o)
+        b, o, used = for_pad(p, player, typ, var)
+        btn.update(b); st.update(o); on = on or used
+    on = on or (typ in (2, 3) and style(profs, player, 'sticks') == 'off')     # ("sticks = off alone is a profile for that player's Dock controller")
+    if not on: return spec(keys, joy, s0, s1)
     for name, x in st.items():
         w, sh, width, _ = SETTINGS[name]
         m = ((1 << width) - 1) << sh
         if w == 0: s0 = (s0 & ~m) | x << sh
         else: s1 = (s1 & ~m) | x << sh
-    src = {b: btn.get(b, {DEFAULT_KEY[b]}) for b in DEFAULT_KEY}
+    src = {b: set(btn.get(b, {DEFAULT_KEY[b]})) for b in DEFAULT_KEY}
+    if less:                                           # "no option that reads a stick, wherever the option comes from (a file, the database or the menu): Stick is
+        c_stick = False                                # D-pad, and C buttons or D-pad set to a stick are None"
+        for name, sticks in (('stick', ('lstick', 'rstick')), ('cbuttons', ('lstick', 'rstick')), ('dpad', ('lstick', 'rstick'))):
+            w, sh, width, vals = SETTINGS[name]
+            m = ((1 << width) - 1) << sh
+            if (s1 & m) >> sh in [vals[v] for v in sticks]:
+                s1 = (s1 & ~m) | (vals['dpad'] if name == 'stick' else vals['none']) << sh
+                c_stick = c_stick or name == 'cbuttons'
+        if c_stick: give_c_keys(src)                   # "If C buttons was a stick, ..."
     held = {n for n, bit in K.items() if keys >> bit & 1}
     table = set(DEFAULT_KEY.values())
     pressed = {b for b, ks in src.items() if ks & held}  # "each button is pressed by the keys the profile names ... a key no button has presses nothing"
@@ -267,6 +323,110 @@ class Test:
             (0, 5 << 28 | b('L2'), CENTRE, 0, S_LSTICK, N['L'], 0, 0),
             (0, T1 | b('L2'), CENTRE, 0, S_LSTICK, N['Z'] | N['L'], 0, 0),            # the Pocket's: ZL is Z, and L (not named: its key stays ZL)
         ])
+        # the Dock styles: [dock n64] / [dock modern] after [dock], by each player's "dock style"; [dock] alone when no file says; the game's file's over default.pad's
+        sty = '[dock]\nZ = ZL\n[dock n64]\nL = L\nd-pad = D-pad\n[dock modern]\nZ = ZL, ZR\nC-Up = none\n[pocket]\nZ = R\n'
+        self.hand('styles: none given ([dock] alone)', (sty, None), [
+            (0, T3 | b('R2'), CENTRE, 0, S_LSTICK, N['CUP'], 0, 0),                   # ZR still C-Up: neither [dock n64] nor [dock modern]
+            (3, T3 | b('L2'), CENTRE, 0, S_LSTICK, N['Z'] | N['L'], 0, 0),            # ZL is Z ([dock]) and still L: L = L is [dock n64]'s, not this pad's
+            (3, T3 | b('L1'), CENTRE, 0, S_LSTICK, 0, 0, 0),                          # L1: nothing (Z moved off it, and L is not on it)
+            (1, T2 | b('up'), CENTRE, 0, S_LSTICK, 0, 0, 80),                         # a type 2 pad is a Dock pad too: no N64 D-pad ([dock n64]'s)
+            (0, T1 | b('R1'), CENTRE, 0, S_LSTICK, N['Z'] | N['R'], 0, 0),            # the Pocket's keys: [pocket], no style
+        ])
+        self.hand('styles: per player', ('[p1]\ndock style = n64\n[p3]\ndock style = N 64\n[p4]\ndock style = Modern\n' + sty, None), [
+            (0, T3 | b('L1'), CENTRE, 0, S_LSTICK, N['L'], 0, 0),                     # player 1, n64: L on L ([dock n64])
+            (0, T3 | b('R2'), CENTRE, 0, S_LSTICK, N['CUP'], 0, 0),                   # ZR still C-Up ([dock modern] is not player 1's)
+            (0, T3 | b('up'), CENTRE, 0, S_LSTICK, N['DUP'], 0, 0),                   # its D-pad the N64's
+            (1, T3 | b('R2'), CENTRE, 0, S_LSTICK, N['CUP'], 0, 0),                   # player 2: none, [dock] alone
+            (2, T3 | b('L1'), CENTRE, 0, S_LSTICK, N['L'], 0, 0),                     # player 3: "N 64" is n64 (spaces do not matter)
+            (3, T3 | b('R2'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),                     # player 4: modern
+            (0, T1 | b('R1'), CENTRE, 0, S_LSTICK, N['Z'] | N['R'], 0, 0),            # player 1 on the Pocket's keys: [pocket], no style
+        ])
+        self.hand('styles: [all] < [dock] < [pN], wherever they are', ('[p2]\ndock style = modern\n[dock]\ndock style = n64\n[all]\ndock style = modern\n' + sty, None), [
+            (0, T3 | b('L1'), CENTRE, 0, S_LSTICK, N['L'], 0, 0),                     # [dock] n64 over [all] modern
+            (1, T3 | b('R2'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),                     # [p2] modern over [dock]
+        ])
+        self.hand('styles: the game\'s over default.pad\'s, in any section', ('[p1]\ndock style = n64\n' + sty, '[all]\ndock style = modern\n'), [
+            (0, T3 | b('R2'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),                     # the game's [all] modern beats default.pad's [p1] n64
+        ])
+        self.hand('styles: the game\'s [dock n64] over default.pad\'s [dock]', ('dock style = n64\n[dock]\nZ = ZL\nL = L\n', '[dock n64]\nZ = L\n'), [
+            (0, T3 | b('L1'), CENTRE, 0, S_LSTICK, N['Z'] | N['L'], 0, 0),            # the game's Z = L (default.pad's L = L stays: the game does not set L)
+            (0, T3 | b('L2'), CENTRE, 0, S_LSTICK, 0, 0, 0),                          # ZL: nothing (Z moved to L, L is on L)
+        ])
+        self.hand('styles: where the line is not understood', ('[pocket]\ndock style = n64\n[dock n64]\ndock style = n64\n[dock modern]\ndock style = n64\n'
+                                                               '[dock]\ndock style = snes\n[all]\ndock style =\n' + sty, None), [
+            (0, T3 | b('R2'), CENTRE, 0, S_LSTICK, N['CUP'], 0, 0),                   # none of them counts: no player has a style
+            (2, T3 | b('L1'), CENTRE, 0, S_LSTICK, 0, 0, 0),
+        ])
+        nu = self.c.file('[pocket]\ndock style = n64\n[dock n64]\ndock style = n64\n[dock modern]\ndock style = n64\n[dock]\ndock style = snes\n[all]\ndock style =\n' + sty)
+        d = subprocess.run([self.c.exe, '-d', nu], capture_output=True, text=True, check=True).stdout.split('\n')[0]
+        if not d.startswith('ok 6 bad 5 '): self.fail('HAND styles: the lines not understood are counted: %r, by hand "ok 6 bad 5"' % d)
+        self.count('by hand', 1)
+        # sticks = off: [all], [dock] and the player's only, and no option that reads a stick, wherever it comes from (a file, the menu)
+        stk = '[dock]\nstick = L stick\nc buttons = R stick\nZ = ZL\n[dock modern]\nZ = ZL, ZR\nd-pad = L stick\n[p2]\nsticks = off\n[p3]\nsticks = off\ndock style = n64\n'
+        self.hand('sticks off', (stk, None), [
+            (1, T3, joy(0x00, 0x80, 0x80, 0x80), 0, S_LSTICK, 0, 0, 0),               # player 2: the left stick moves nothing (Stick is D-pad)
+            (1, T3 | b('left'), joy(0x05, 0x80, 0x80, 0x80), 0, S_LSTICK, 0, -80, 0), # its D-pad is the joystick (a USB pad's X at rest, 0x05: not read)
+            (1, T3, joy(0x80, 0x80, 0xFF, 0x80), 0, S_LSTICK, 0, 0, 0),               # the right stick presses no C button
+            (1, T3 | b('R2'), CENTRE, 0, S_LSTICK, N['CUP'], 0, 0),                   # ZR is C-Up: not [dock modern]'s Z
+            (1, T3 | b('L2'), CENTRE, 0, S_LSTICK, N['Z'] | N['L'], 0, 0),            # [dock]'s Z on ZL
+            (2, T3, joy(0x80, 0x80, 0x00, 0x80), 0, S_LSTICK, 0, 0, 0),               # player 3: off too, whatever its style
+            (1, T2, 0, 0, 2 << 15 | 1 << 22 | 2 << 10 , 0, 0, 0),                    # a type 2 pad too; the menu's R stick, D-pad on the D-pad, C on L stick
+            (1, T2 | b('up'), 0, 0, 2 << 15 | 1 << 22 | 2 << 10, N['DUP'], 0, 80),    # (the menu's D-pad D-pad stays, beside the joystick)
+            (0, T3, joy(0x00, 0x80, 0x80, 0x80), 0, S_LSTICK, 0, -80, 0),             # player 1, on, no style: its stick ([dock modern]'s d-pad is not its)
+            (0, T3 | b('left'), CENTRE, 0, S_LSTICK, 0, 0, 0),                        # (and its own D-pad nothing: the menu's D-pad none)
+            (1, T1 | b('up'), CENTRE, 0, S_LSTICK, 0, 0, 80),                         # player 2 on the Pocket's keys: as ever
+        ])
+        self.hand('sticks: the game\'s over default.pad\'s', (stk, '[all]\nsticks = on\n'), [
+            (1, T3, joy(0x00, 0x80, 0x80, 0x80), 0, S_LSTICK, 0, -80, 0),             # the game's [all] on beats default.pad's [p2] off: its stick again
+        ])
+        self.hand('sticks off with no other line', ('[p4]\nsticks = off\n', None), [
+            (3, T3, joy(0x00, 0x80, 0x80, 0x80), 0, S_LSTICK | 1 << 10, 0, 0, 0),     # the menu's L stick and C buttons R stick: neither
+            (3, T3 | b('L1'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),                     # the buttons as v1.0.2
+            (2, T3, joy(0x00, 0x80, 0x80, 0x80), 0, S_LSTICK, 0, -80, 0),             # player 3: v1.0.2
+        ])
+        nu2 = self.c.file('[pocket]\nsticks = off\n[dock n64]\nsticks = off\n[all]\nsticks = no\n[dock]\nsticks = off\n')
+        d = subprocess.run([self.c.exe, '-d', nu2], capture_output=True, text=True, check=True).stdout.split('\n')[0]
+        if not d.startswith('ok 1 bad 3 '): self.fail('HAND sticks: the lines not understood are counted: %r, by hand "ok 1 bad 3"' % d)
+        self.count('by hand', 1)
+        self.hand('styles: a style alone is no profile', ('dock style = n64\n', None), [
+            (0, T3 | b('L1'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),                     # v1.0.2: L is Z, ZL L
+            (0, T3 | b('L2'), CENTRE, 0, S_LSTICK, N['L'], 0, 0),
+            (0, T2 | b('L1'), 0, 0, S_LSTICK | 1 << 10, N['Z'], 0, 0),                # a type 2 pad sending no stick bytes: v1.0.2 too (no line for it)
+        ])
+        # a controller without sticks: [dock no sticks] instead of its style's section, then no option that reads a stick and, if C buttons was a stick, a key for
+        # each C button no key presses: its own if free, else the first of ZR, Select, Y, X that is free, else its own, shared
+        self.hand('no sticks: a C button\'s own key taken', ('[dock]\nc buttons = R stick\nC-Up = none\nC-Down = none\nA = A, ZR\nB = Select\n'
+                                                              '[p1]\nsticks = off\n', None), [
+            (0, T3 | b('R2'), CENTRE, 0, S_LSTICK, N['CUP'], 0, 0),                   # ZR: free (A has A too), C-Up's, and no longer A's
+            (0, T3 | b('A'), CENTRE, 0, S_LSTICK, N['A'], 0, 0),
+            (0, T3 | b('select'), CENTRE, 0, S_LSTICK, N['B'] | N['CDOWN'], 0, 0),    # Select is B's only key, and ZR, Y, X the other C buttons' only: shared
+            (0, T3 | b('B'), CENTRE, 0, S_LSTICK, 0, 0, 0),                           # (B moved to Select)
+            (0, T3, joy(0x80, 0x80, 0x80, 0x00), 0, S_LSTICK, 0, 0, 0),               # the right stick: nothing
+            (1, T3 | b('R2'), CENTRE, 0, S_LSTICK, N['A'], 0, 0),                     # player 2, sticks on: ZR is A, C-Up on the right stick only
+            (1, T3, joy(0x80, 0x80, 0x80, 0x00), 0, S_LSTICK, N['CUP'], 0, 0),
+            (1, T3 | b('select'), CENTRE, 0, S_LSTICK, N['B'], 0, 0),
+        ])
+        self.hand('no sticks: the first free key of the table', ('[dock]\nc buttons = R stick\nC-Left = none\nZ = Y\nC-Up = ZR, L\n[p2]\nsticks = off\n', None), [
+            (1, T3 | b('Y'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),                     # Y is Z's only key: not C-Left's
+            (1, T3 | b('R2'), CENTRE, 0, S_LSTICK, N['CLEFT'], 0, 0),                 # ZR is free (C-Up has L too): C-Left's
+            (1, T3 | b('L1'), CENTRE, 0, S_LSTICK, N['CUP'], 0, 0),                   # C-Up keeps L
+            (0, T3 | b('R2'), CENTRE, 0, S_LSTICK, N['CUP'], 0, 0),                   # player 1, sticks on: as the file says
+            (0, T3, joy(0x80, 0x80, 0x00, 0x80), 0, S_LSTICK, N['CLEFT'], 0, 0),
+        ])
+        self.hand('no sticks: [dock no sticks], and a type 2 pad sending none', ('[dock]\nc buttons = R stick\nC-Down = none\nstick = L stick\n'
+                                                                                  '[dock no sticks]\nC-Down = L\nZ = ZL\n[p1]\nsticks = off\ndock style = modern\n'
+                                                                                  '[dock modern]\nZ = R\n', None), [
+            (0, T3 | b('L1'), CENTRE, 0, S_LSTICK, N['CDOWN'], 0, 0),                 # [dock no sticks]: C-Down on L (so no key of the table for it)
+            (0, T3 | b('L2'), CENTRE, 0, S_LSTICK, N['Z'] | N['L'], 0, 0),
+            (0, T3 | b('R1'), CENTRE, 0, S_LSTICK, N['R'], 0, 0),                     # not [dock modern], whatever player 1's style
+            (0, T3 | b('select'), CENTRE, 0, S_LSTICK, 0, 0, 0),
+            (0, T3 | b('up'), joy(0x80, 0x00, 0x80, 0x80), 0, S_LSTICK, 0, 0, 80),    # the D-pad is the joystick, the stick nothing
+            (1, T2 | b('L1'), 0, 0, S_LSTICK, N['CDOWN'], 0, 0),                      # player 2's type 2 pad sending 0: no sticks
+            (1, T2 | b('L1'), 0xFFFFFFFF, 0, S_LSTICK, N['CDOWN'], 0, 0),             # or all ones
+            (1, T2 | b('L1'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),                     # with stick bytes: [dock]
+            (1, T3 | b('L1'), 0, 0, S_LSTICK, N['Z'] | N['CUP'], -80, 80),            # a type 3 pad sending 0: [dock], its sticks pushed (only "sticks = off" says)
+            (1, T2, joy(0x80, 0x80, 0x80, 0x00), 0, S_LSTICK, N['CUP'], 0, 0),        # (with bytes: the right stick up is C-Up)
+        ])
         # review 2, LOW: a number with a sign, or two numbers, is not understood (it was read as 70 and 15); "070" is 70, "75" is too much. Each player's
         # dead zone is worked out here by hand as the menu's value the line stands for, and the mapping is then pad_test.spec's with that value
         dz = (None, 'dead zone = -70\nstick dead zone = 1%5\ndead zone = 0025\n[p2]\ndead zone = 070 %\n[p3]\ndead zone = 75\n[p4]\ndead zone = 0\n')
@@ -341,6 +501,36 @@ class Test:
             (0, T3 | b('R2'), CENTRE, m0, m1, N['CUP'], 0, 0),                         # C-Up still on ZR
         ])
 
+    def doc_styles(self):
+        sec = re.search(r'### Two kinds of Dock controller\n(.*?)\n## ', DOC, re.S).group(1)
+        blocks = re.findall(r'```\n(.*?)```', sec, re.S)
+        ex, ns = blocks[0], blocks[1]
+        m0, m1 = MENU_DEFAULT
+        usb = joy(0x03, 0x80, 0x03, 0x80)                                              # (a USB pad's X bytes at rest)
+        self.hand('page example: Dock styles', (ex, None), [
+            (0, T3, joy(0x80, 0x80, 0x00, 0x80), m0, m1, 0, -80, 0),                  # player 1, modern: the right stick is the joystick
+            (0, T3, joy(0x80, 0x00, 0x80, 0x80), m0, m1, N['CUP'], 0, 0),              # the left stick the C buttons
+            (0, T3 | b('R2'), CENTRE, m0, m1, N['Z'], 0, 0),                           # Z on both triggers ([dock])
+            (1, T3, joy(0x80, 0x00, 0x80, 0x80), m0, m1, 0, 0, 80),                    # player 2, n64 (no [dock n64]: [dock] alone): the left stick the joystick
+            (1, T3, joy(0x80, 0x80, 0x80, 0x00), m0, m1, N['CUP'], 0, 0),              # the right stick the C buttons
+            (1, T3 | b('L1'), CENTRE, m0, m1, N['L'], 0, 0),                           # L on L
+            (1, T3 | b('L2'), CENTRE, m0, m1, N['Z'], 0, 0),                           # Z on ZL
+            (1, T3 | b('R2'), CENTRE, m0, m1, N['Z'], 0, 0),                           # and ZR: no longer C-Up
+            (2, T3 | b('R2'), usb, m0, m1, N['CUP'], 0, 0),                            # player 3, sticks off: C-Up on ZR again, not Z
+            (2, T3 | b('L2'), usb, m0, m1, N['Z'], 0, 0),                              # Z on ZL
+            (2, T3 | b('left'), usb, m0, m1, 0, -80, 0),                               # the D-pad the joystick
+            (2, T3, joy(0x80, 0x80, 0x80, 0x00), m0, m1, 0, 0, 0),                     # the sticks nothing
+            (3, T3 | b('R2'), CENTRE, m0, m1, N['Z'], 0, 0),                           # player 4, no style: [dock]
+            (3, T2 | b('R2'), 0, m0, m1, N['CUP'], 0, 0),                              # its pad reported without sticks, sending none: C-Up on ZR
+            (1, T1 | b('L1'), CENTRE, m0, m1, N['Z'], 0, 0),                           # the Pocket's keys: none of it
+        ])
+        self.hand('page example: without sticks', (ex + ns, None), [
+            (2, T3 | b('R1'), usb, m0, m1, N['CUP'], 0, 0),                            # player 3: C-Up on R
+            (2, T3 | b('R2'), usb, m0, m1, N['R'], 0, 0),                              # R on ZR
+            (2, T3 | b('L2'), usb, m0, m1, N['Z'], 0, 0),                              # Z on ZL
+            (0, T3 | b('R1'), CENTRE, m0, m1, N['R'], 0, 0),                           # player 1, with sticks: R on R
+        ])
+
     # 3. no profile -----------------------------------------------------------------------------------------------------------------------------
     def no_profile(self):
         rng = self.rng
@@ -350,7 +540,7 @@ class Test:
         n = self.against_spec('no file', (None, None), base)
         for i in range(0, len(base), 997):              # (and the spec's own: v1.0.2 itself)
             if expected([], *base[i]) != spec(*base[i][1:]): self.fail('SPEC no profile is not v1.0.2: %s' % (base[i],))
-        for label, text in (('empty', ''), ('comments', '# nothing\n; nothing\n\n   \n'),
+        for label, text in (('empty', ''), ('comments', '# nothing\n; nothing\n\n   \n'), ('styles only', '[p1]\ndock style = n64\n[dock]\ndock style = modern\n'),
                             ('not understood', '[nowhere]\nZ = ZL\n[dock]\nZ = W\nstick = up\nfoo\ndead zone = -10\nA = none, B\n')):
             n += self.against_spec(label, (text, None), base[::7])
             n += self.against_spec(label + ' (the game\'s)', (None, text), base[3::11])
@@ -374,7 +564,9 @@ class Test:
             r = rng.random()
             if r < .2:
                 lines.append('[%s]' % rng.choice(['pocket', 'dock', 'all', 'p1', 'p2', 'p3', 'p4', 'Dock', ' pocket ', 'P 3', 'p_2', 'handheld', 'nowhere', '',
-                                                  'dock] [pocket', 'p5', 'do\x01ck'])
+                                                  'dock] [pocket', 'p5', 'do\x01ck', 'dock n64', 'dock modern', 'Dock N64', 'dock-modern', 'dock n 64',
+                                                  'dock snes', 'dockn64', 'n64', 'modern', 'dock n64 modern', 'dock no sticks',
+                                                  'Dock No-Sticks', 'docknosticks', 'dock nostick', 'no sticks'])
                              + rng.choice(['', '', '', ' Z = ZL', ' stick = R stick', '  C-Up = Start', ' junk']))
             elif r < .6:
                 ks = rng.sample(key_names, rng.choice((1, 1, 1, 2, 3)))
@@ -383,6 +575,9 @@ class Test:
                 s = rng.choice(list(set_vals))
                 lines.append('%s=%s' % (s, rng.choice(set_vals[s])))
             elif r < .94: lines.append('# ' + rng.choice(btn_names) + ' = ZL')
+            elif r < .96: lines.append('%s = %s' % (rng.choice(['dock style', 'Dock Style', 'dock_style', 'style', 'dockstyle']),
+                                                    rng.choice(['n64', 'modern', 'N64', 'Modern', 'n 64', 'xbox', '', 'n64, modern'])))
+            elif r < .97: lines.append('%s = %s' % (rng.choice(['sticks', 'Sticks', 'stick s', 'stick']), rng.choice(['off', 'on', 'OFF', 'o n', 'no', ''])))
             else: lines.append(rng.choice(['garbage', 'Z', '= ZL', 'Z = ZL # comment', 'Z = ZL ; comment', 'stick = L stick   ', 'Z = ZL\x00junk', 'A =\x7fB',
                                            'Z = ZL = L', '\tZ\t=\tZL\t', 'Z = ZL\x0b']))
         eol = rng.choice(('\n', '\r\n', '\r'))
@@ -411,6 +606,7 @@ class Test:
         self.by_hand()
         self.picker()
         self.doc_example()
+        self.doc_styles()
         self.no_profile()
         self.random()
         print('padprof_test: %s: %s' % (', '.join('%d %s' % (v, k) for k, v in self.counts.items()), 'FAIL (%d)' % self.fails if self.fails else 'PASS'))

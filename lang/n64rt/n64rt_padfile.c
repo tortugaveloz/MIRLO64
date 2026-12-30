@@ -14,7 +14,7 @@
  * found".) The time all this takes is n64rt_padfile_cycles, which the game's boot takes out of Count
  * as it does the picker's wait (n64rt_boot.c): the game starts with the age it would have had without it.
  *
- * With no file read, no profile is on: every pad is read as before (n64rt_padprof_apply does nothing). The profiles are kept in .bss: a few hundred bytes, in
+ * With no file read, no profile is on: every pad is read as before (n64rt_padprof_apply does nothing). The profiles are kept in .bss: under a kilobyte, in
  * a save state with the rest of it (a state put back has the profiles of its own start). */
 #include <stdio.h>
 #include <string.h>
@@ -32,7 +32,7 @@ _Static_assert(PADPROF_FILE_MAX <= LAYOUT_GSIO_MAX, "a profile fits the slot's b
 #define PARAM ((volatile u8 *)(uintptr_t)LAYOUT_GS_PARAM)
 
 static n64rt_padprof_t s_file;                  /* (a file's parse) */
-static n64rt_padeff_t s_eff[4][2];              /* player, Dock pad: the profile in force */
+static n64rt_padset_t s_set;                    /* the profiles in force: each player's, Pocket and Dock (n64, modern, sticks off), and the players' Dock styles and sticks */
 static int s_on;
 static int s_mute;                              /* the Pocket did not answer: no more commands */
 static u32 s_read;                              /* the bytes of LAYOUT_GSIO read */
@@ -103,18 +103,23 @@ static void load(const char *path)
     if (r != 0) return;
     memset(&s_file, 0, sizeof s_file);
     n64rt_padprof_parse(&s_file, (const char *)(uintptr_t)LAYOUT_GSIO, n);
-    s_on |= n64rt_padprof_add(s_eff, &s_file);
+    s_on |= n64rt_padprof_add(&s_set, &s_file);
     printf("n64rt: controller profile %s: %lu bytes, %lu lines used, %lu not understood\n", path, (unsigned long)n, (unsigned long)s_file.ok, (unsigned long)s_file.bad);
 }
 
 void n64rt_padfile_load(void)
 {
     const u64 t0 = now();
-    for (unsigned pl = 0; pl < 4u; pl++) for (int d = 0; d < 2; d++) n64rt_padprof_none(&s_eff[pl][d]);
+    n64rt_padprof_init(&s_set);
     s_on = 0; s_mute = 0; s_read = 0;
     load("/Assets/n64/common/default.pad");
     char rp[256], pp[300];
     if (rom_path(rp) && n64rt_savefile_path(rp, ".pad", pp, sizeof pp)) load(pp);
+    if (s_set.style[0] | s_set.style[1] | s_set.style[2] | s_set.style[3] | s_set.sticks[0] | s_set.sticks[1] | s_set.sticks[2] | s_set.sticks[3]) {
+        static const char *const st[3] = { "none", "n64", "modern" }, *const sk[3] = { "", "", " (sticks off)" };
+        printf("n64rt: controller profiles: Dock style p1 %s%s, p2 %s%s, p3 %s%s, p4 %s%s\n", st[s_set.style[0]], sk[s_set.sticks[0]], st[s_set.style[1]],
+               sk[s_set.sticks[1]], st[s_set.style[2]], sk[s_set.sticks[2]], st[s_set.style[3]], sk[s_set.sticks[3]]);
+    }
     apf_bridge_slot_id_write(0);
     if (s_read) {                                           /* (the RDRAM as it was) */
         for (u32 i = 0; i < (s_read + 3u) / 4u; i++) ((volatile u32 *)(uintptr_t)LAYOUT_GSIO)[i] = 0;
@@ -123,8 +128,8 @@ void n64rt_padfile_load(void)
     n64rt_padfile_cycles = now() - t0;
 }
 
-/* the profile of controller `index` (0 .. 3) with its key word `k` (its KEY_TYPE): 0 with none */
-const n64rt_padeff_t *n64rt_padfile_eff(int index, u32 k)
+/* the profile of controller `index` (0 .. 3) with its key word `k` (its KEY_TYPE; a Dock pad's by its player's Dock style): 0 with none */
+const n64rt_padeff_t *n64rt_padfile_eff(int index, u32 k, u32 j)
 {
-    return s_on ? n64rt_padprof_pick(s_eff, index, k) : 0;
+    return s_on ? n64rt_padprof_pick(&s_set, index, k, j) : 0;
 }
