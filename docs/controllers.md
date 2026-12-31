@@ -362,7 +362,7 @@ works as written, the `[dock modern]` parts included. Do not set it for a contro
 C-Right and C-Down were reported to repeat another button too (see [Tested controllers](#tested-controllers)); with such firmware, those two press that
 button too, with the database as without it.
 
-**Without sticks.** Checked for every line, through the runtime's parser, with `sticks = off` and with a pad the Dock reports without sticks. On a **modern controller
+**Without sticks.** Checked for every line, through the runtime's parser, with `sticks = off` and with a pad the Dock reports without analog sticks (whatever its stick bytes). On a **modern controller
 without sticks** (all its keys), every button the game uses has a key, and no key presses two buttons that the game's Dock layout keeps apart. An
 **N64-shaped controller without sticks** (an 8BitDo 64 with `sticks = off`: eight keys, no X or Y) is not fully covered: in 128 of the 133 lines at least one
 button the game uses cannot be pressed on it, mostly C-Left and C-Right, which the automatic layout puts on Y and X (in 49 lines one of them is a core
