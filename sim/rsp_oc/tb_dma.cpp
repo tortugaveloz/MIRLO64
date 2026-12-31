@@ -6,6 +6,7 @@
 //   B  SP_SEMAPHORE: a host read returns the bit and sets it (0 1 1); a write clears it
 //   D  a host DMA into DMEM while the RSP runs a load / store loop: no RSP access is lost (it waits), no DMA word is wrong
 //   E  ... and one out of DMEM (RDRAM <- DMEM) while it runs
+//   G  an IMEM update ends during execution, or is interrupted by reset
 //      tb_dma [gap cycles]  (the cycles the RSP runs before the host's DMA in D / E; default: a list of them)
 #include "Vrsp_top_oc.h"
 #include "Vrsp_top_oc___024root.h"
@@ -105,6 +106,48 @@ static std::vector<uint32_t> vec_run(int gap, int mode)    // mode: 0 no DMA, 1 
     return r;
 }
 
+// G: VNOP followed by ORI can issue together. After the first word
+// becomes another ORI the cached pair flag must no longer apply. Check
+// both stores, not only that the RSP eventually reached BREAK.
+enum ImemUpdate { Live, ResetOnWrite, ResetAfterWrite };
+static bool imem_tail(int gap, ImemUpdate when, unsigned pc)
+{
+    reset();
+    const bool abort_dma = when != Live;
+    const int i = abort_dma ? 14 : 15;
+    uint32_t *prog = ram.data() + (0x8000 >> 2);
+    for (int j = 0; j < 20; j++) prog[j] = 0;
+    prog[0] = 0x34010000; prog[1] = 0x34020000;   // clear r1 and r2
+    prog[i] = 0x4A000037;                         // VNOP
+    prog[i + 1] = 0x34025678;                     // ori r2, r0, 0x5678
+    prog[i + 2] = 0xAC010000; prog[i + 3] = 0xAC020004;
+    prog[i + 4] = 0x0000000D;                     // BREAK
+    ram[0x9000 >> 2] = ram[0x9004 >> 2] = 0;
+    dma_in(0, 0x9000, 8);
+    dma_in(0x1000 | pc, 0x8000, 80);
+    ram[0xA000 >> 2] = abort_dma ? 0x34011234 : 0;
+    ram[0xA004 >> 2] = abort_dma ? 0 : 0x34011234;
+    if (!abort_dma) { hw(8, pc); hw(4, 1); }
+    for (int n = 0; n < gap; n++) tick();
+    hw(0, 0x1000 | ((pc + 56) & 0xFFF)); hw(1, 0xA000); hw(2, 7);
+    if (abort_dma) {
+        // The first response is now in wq_v. Reset on the write
+        // edge or one cycle later, before accepting a second word.
+        for (int n = 0; n < 24 && !t->r_rvalid; n++) tick();
+        if (!t->r_rvalid || rdq.size() != 1) return false;
+        rdq.front().first += 10;
+        if (when == ResetAfterWrite) tick();
+        reset();
+        hw(8, pc); hw(4, 1);
+    }
+    for (int n = 0; n < 128 && !(hr(4) & 1); n++) ;
+    for (int n = 0; n < 8; n++) tick();
+    bool ok = (hr(4) & 3) == 3 && dmem(0) == 0x1234 && dmem(4) == 0x5678;
+    if (!ok) printf("G pc %03x gap %d reset %d: status %x stores %08x %08x\n",
+                    pc, gap, int(when), hr(4), dmem(0), dmem(4));
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     Verilated::commandArgs(argc, argv);
@@ -158,6 +201,14 @@ int main(int argc, char **argv)
                 if (bad) fails++;
             }
     }
+    int live = 0, partial = 0;
+    for (unsigned pc : { 0u, 0xFC0u }) {
+        for (int gap = 0; gap < 4; gap++) live += imem_tail(gap, Live, pc);
+        partial += imem_tail(0, ResetOnWrite, pc);
+        partial += imem_tail(0, ResetAfterWrite, pc);
+    }
+    check("G: IMEM update ending during fetch", live, 8);
+    check("G: IMEM reset after one word", partial, 4);
     printf(fails ? "tb_dma: FAIL (%d)\n" : "tb_dma: PASS\n", fails);
     return fails != 0;
 }
