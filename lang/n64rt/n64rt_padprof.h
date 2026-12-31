@@ -33,10 +33,22 @@
  *   start macro = none, C-Down + C-Up, C-Left + C-Right, C-Down + C-Left, C-Down + C-Right, C-Up + C-Left, C-Up + C-Right, Select + Start (either order)
  *   r modifier  = none, face C buttons (face), joystick half press (half)        (the menu's name "R as modifier" too)
  *   dead zone   = 0 .. 70, a '%' after it or not, in steps of 5                    (the menu's name "Stick dead zone" too)
+ *   database    = on, off                                  (a file's, not a section's) whether the database's line for the game is used: the game's
+ *                                                          file's over default.pad's; off when neither says
  * A setting not given is the core menu's. A line that is not understood is skipped (counted in `bad`); a later line for the same name wins.
  *
  * Two files: each is made a profile for every player and kind of pad on its own (n64rt_padprof_resolve), and the game's is then laid over
  * default.pad's (n64rt_padprof_layer): what the game's file names, in any section, replaces what default.pad gives that pad.
+ *
+ * The database (/Assets/n64/common/n64paddb.txt, optional, used only where a file says "database = on"): a profile for each game, by its ROM header, as
+ * n64savedb.txt has its save type. A line:
+ *   <ID> [rev=<n>[,<n>...]] [crc=<CRC1><CRC2>] <the profile, '|' where a file has a new line>        # a comment
+ * ID: the header's four characters at 0x3B (a '?' matches any); rev=: the header's version byte (0x3F), 1 to 3 digits each; crc=: the header's CRC1 and
+ * CRC2 (0x10 .. 0x17), 16 hex digits. A word after the ID that starts with "rev" or "crc" and is not one of these, a control character, or a profile with a
+ * line that is not understood (or a "database =", or a "dock style =", "sticks =" or "swap sticks =": the player's, not the game's) or no statement at all makes the whole line one that is skipped, as if it were not there; '#' and ';' start a
+ * comment to the line's end. The first line that matches and is understood wins; a profile that is "-" gives nothing (and ends the search). What its line gives a pad fills in only what neither file gives that pad (its [dock n64], [dock modern] and
+ * [dock no sticks] parts by the player's Dock style and its pad, which only the files and the pad give)
+ * (n64rt_padprof_layer_db), and a setting of it only while the core menu's option is at its default (n64rt_padprof_apply).
  *
  * Pure functions (no hardware): lang/n64rt/test/padprof_test.py runs them on the host against a spec written from docs/controllers.md. */
 #ifndef N64RT_PADPROF_H
@@ -49,6 +61,7 @@
 #define PADPROF_NKIND 5             /* the kinds of pad a profile is made for: 0 the Pocket's own keys, 1 a Dock pad of no style, 2 of the n64 style, 3 of the
                                      * modern style, 4 a Dock pad without sticks */
 #define PADPROF_FILE_MAX 0x4000u    /* a file's limit, 16 KiB: a bigger one is not used at all (a profile is a few hundred bytes) */
+#define PADPROF_DB_MAX   0x10000u   /* the database's, 64 KiB (as the save-type database's slot: some 150 bytes a game) */
 typedef struct {
     uint16_t src[PADPROF_NBTN];  /* the keys of each N64 button */
     uint16_t has;                /* which of them the section gives */
@@ -58,9 +71,9 @@ typedef struct {
     uint8_t sticks;              /* "sticks =": 0 not given, 1 on, 2 off */
     uint8_t swap;                /* "swap sticks =": 0 not given, 1 off, 2 on */
 } n64rt_padsec_t;
-typedef struct { n64rt_padsec_t sec[PADPROF_NSEC]; uint32_t ok, bad; } n64rt_padprof_t;     /* ok, bad: the lines understood and not */
-/* what a pad gets: on = 0, nothing (the core's settings alone, as with no file) */
-typedef struct n64rt_padeff_s { uint16_t src[PADPROF_NBTN]; uint16_t has; uint32_t m0, v0, m1, v1; uint8_t on, nostick, swap; } n64rt_padeff_t;
+typedef struct { n64rt_padsec_t sec[PADPROF_NSEC]; uint32_t ok, bad; uint8_t db; } n64rt_padprof_t;     /* ok, bad: the lines understood and not; db: "database =" 0 not given, 1 on, 2 off */
+/* what a pad gets: on = 0, nothing (the core's settings alone, as with no file); dm0 .. dv1: the database's settings, each only while the menu's is its default */
+typedef struct n64rt_padeff_s { uint16_t src[PADPROF_NBTN]; uint16_t has; uint32_t m0, v0, m1, v1, dm0, dv0, dm1, dv1; uint8_t on, nostick, swap; } n64rt_padeff_t;
 
 /* the default table's key of each N64 button, in PADPROF's order */
 static const uint16_t n64rt_padprof_canon[PADPROF_NBTN] = { KEY_A, KEY_B, KEY_L1, KEY_L2, KEY_R1, KEY_START, KEY_R2, KEY_SELECT, KEY_Y, KEY_X };
@@ -209,7 +222,13 @@ static inline unsigned n64rt_padprof_parse_sep(n64rt_padprof_t *p, const char *t
             else { uint8_t *const to[3] = { &p->sec[cur].style, &p->sec[cur].sticks, &p->sec[cur].swap }; *to[sel - 1] = (uint8_t)(f + 1); ok++; }
             continue;
         }
-        if (q < end && n64rt_padprof_norm(t + s, q - s, k) && n64rt_padprof_line(&p->sec[cur], k, t + q + 1, end - q - 1u)) { p->sec[cur].used = 1; ok++; }
+        if (q < end && n64rt_padprof_norm(t + s, q - s, k) && n64rt_padprof_eq(k, "database")) {     /* (the file's, not the section's) */
+            char v[32];
+            static const char *const n[] = { "on", "off" };
+            const int f = n64rt_padprof_norm(t + q + 1, end - q - 1u, v) ? n64rt_padprof_find(v, n, 2) : -1;
+            if (f < 0) p->bad++; else { p->db = (uint8_t)(f + 1); ok++; }
+        }
+        else if (q < end && n64rt_padprof_norm(t + s, q - s, k) && n64rt_padprof_line(&p->sec[cur], k, t + q + 1, end - q - 1u)) { p->sec[cur].used = 1; ok++; }
         else p->bad++;
     }
     p->ok += ok;
@@ -217,12 +236,84 @@ static inline unsigned n64rt_padprof_parse_sep(n64rt_padprof_t *p, const char *t
 }
 static inline unsigned n64rt_padprof_parse(n64rt_padprof_t *p, const char *t, unsigned n) { return n64rt_padprof_parse_sep(p, t, n, -1); }
 
+/* ---- the database ------------------------------------------------------------------------------------------------------------------------------- */
+static inline int n64rt_padprof_hex(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+static inline char n64rt_padprof_lc(char c) { return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c; }
+/* the line for a ROM (`hdr`: the header's first 0x40 bytes, as the console reads them) in the database's `len` bytes, parsed into `p` (zeroed first): its
+ * number (1 for the first line) or 0 when no line matches. *skipped: the lines that would have matched but are not understood (and were passed over). Nothing
+ * in the file can make it read past `len` */
+static inline unsigned n64rt_paddb_line(const char *db, unsigned len, const unsigned char *hdr, n64rt_padprof_t *p, unsigned *skipped)
+{
+    unsigned no = 0;
+    *skipped = 0;
+    for (unsigned i = 0; i < len;) {
+        unsigned e = i;
+        while (e < len && db[e] != '\n' && db[e] != '\r') e++;
+        unsigned s = i, end = e;
+        i = e + 1u + (e + 1u < len && db[e] == '\r' && db[e + 1] == '\n');     /* (LF, CR LF or CR: a line) */
+        no++;
+        if (s == 0 && end >= 3u && (unsigned char)db[0] == 0xEFu && (unsigned char)db[1] == 0xBBu && (unsigned char)db[2] == 0xBFu) s = 3u;
+        for (unsigned c = s; c < end; c++) if (db[c] == '#' || db[c] == ';') { end = c; break; }     /* (a comment, to the line's end) */
+        int bad = 0;
+        for (unsigned c = s; c < end; c++) if (((unsigned char)db[c] < 0x20u && db[c] != '\t') || db[c] == 0x7F) bad = 1;
+        while (s < end && n64rt_padprof_blank(db[s])) s++;
+        unsigned w = s;
+        while (s < end && !n64rt_padprof_blank(db[s])) s++;
+        if (s - w != 4u) continue;                      /* (not a game's line: a blank one, a comment, something else) */
+        int hit = 1;
+        for (unsigned c = 0; c < 4u; c++) if (db[w + c] != '?' && n64rt_padprof_lc(db[w + c]) != n64rt_padprof_lc((char)hdr[0x3B + c])) hit = 0;
+        for (;;) {                                      /* rev= and crc=, before the profile; a word that starts as one and is not: the line is not understood */
+            while (s < end && n64rt_padprof_blank(db[s])) s++;
+            w = s;
+            while (s < end && !n64rt_padprof_blank(db[s])) s++;
+            const int rev = s - w >= 3u && n64rt_padprof_lc(db[w]) == 'r' && n64rt_padprof_lc(db[w + 1]) == 'e' && n64rt_padprof_lc(db[w + 2]) == 'v';
+            const int crc = s - w >= 3u && n64rt_padprof_lc(db[w]) == 'c' && n64rt_padprof_lc(db[w + 1]) == 'r' && n64rt_padprof_lc(db[w + 2]) == 'c';
+            if (!rev && !crc) { s = w; break; }         /* (the profile starts here) */
+            if (s - w < 5u || db[w + 3] != '=') { bad = 1; continue; }
+            if (rev) {
+                int has = 0;
+                unsigned v = 0, dg = 0;
+                for (unsigned c = w + 4u; c <= s; c++) {
+                    if (c < s && db[c] >= '0' && db[c] <= '9') { v = v * 10u + (unsigned)(db[c] - '0'); if (++dg > 3u) bad = 1; continue; }
+                    if ((c < s && db[c] != ',') || !dg) { bad = 1; break; }
+                    if (v == hdr[0x3F]) has = 1;
+                    v = 0; dg = 0;
+                }
+                if (!has) hit = 0;
+            } else {
+                if (s - w != 20u) { bad = 1; continue; }     /* (16 hex digits) */
+                for (unsigned c = 0; c < 16u; c++) {
+                    const int x = n64rt_padprof_hex(db[w + 4 + c]);
+                    if (x < 0) bad = 1;
+                    else if ((unsigned)x != ((hdr[0x10 + c / 2u] >> (c & 1u ? 0 : 4)) & 15u)) hit = 0;
+                }
+            }
+        }
+        if (!hit) continue;
+        unsigned q = end;
+        while (q > s && n64rt_padprof_blank(db[q - 1])) q--;
+        for (unsigned c = 0; c < sizeof *p; c++) ((unsigned char *)p)[c] = 0;
+        if (!bad && !(q - s == 1u && db[s] == '-')) {
+            const unsigned ok = n64rt_padprof_parse_sep(p, db + s, q - s, '|');
+            int styled = 0;
+            for (unsigned c = 0; c < PADPROF_NSEC; c++) styled |= p->sec[c].style | p->sec[c].sticks | p->sec[c].swap;
+            if (p->bad || p->db || styled || !ok) bad = 1;     /* (a statement not understood, a file's "database =", "dock style =", "sticks =" or "swap sticks =", or none at all -- an
+                                                                 * ID alone, a forgotten profile: the line is not understood; "-" is the line that gives nothing) */
+        }
+        if (bad) { (*skipped)++; continue; }
+        if (q - s == 1u && db[s] == '-') for (unsigned c = 0; c < sizeof *p; c++) ((unsigned char *)p)[c] = 0;
+        return no;
+    }
+    for (unsigned c = 0; c < sizeof *p; c++) ((unsigned char *)p)[c] = 0;
+    return 0;
+}
+
 /* ---- a pad's layout and settings ---------------------------------------------------------------------------------------------------------------- */
 /* nothing: the default table, no setting */
 static inline void n64rt_padprof_none(n64rt_padeff_t *e)
 {
     for (unsigned b = 0; b < PADPROF_NBTN; b++) e->src[b] = n64rt_padprof_canon[b];
-    e->has = 0; e->m0 = e->v0 = e->m1 = e->v1 = 0; e->on = 0; e->nostick = 0; e->swap = 0;
+    e->has = 0; e->m0 = e->v0 = e->m1 = e->v1 = 0; e->dm0 = e->dv0 = e->dm1 = e->dv1 = 0; e->on = 0; e->nostick = 0; e->swap = 0;
 }
 /* one file's profile for player `pl` (0 .. 3) and a kind of pad (PADPROF_NKIND): its sections in their order. on = 0 when no section of them has a line */
 static inline void n64rt_padprof_resolve(const n64rt_padprof_t *p, unsigned pl, unsigned kind, n64rt_padeff_t *e)
@@ -273,24 +364,34 @@ static inline void n64rt_padprof_layer(n64rt_padeff_t *dst, const n64rt_padeff_t
     dst->m1 |= src->m1; dst->v1 = (dst->v1 & ~src->m1) | src->v1;
     dst->on |= src->on;
 }
-/* a file's profile over every player's and kind of pad's, and its Dock styles over the ones before (a later file's, the game's, beats default.pad's): the
- * result is 1 if any pad has anything */
-static inline int n64rt_padprof_add(n64rt_padset_t *set, const n64rt_padprof_t *p)
+/* the database's line (`src`, resolved for the same pad) under what the files gave (`dst`): a button only if no file gave it, a setting only if no file gave it,
+ * and that as one of the database's (dm0 .. dv1: only while the menu's option is at its default) */
+static inline void n64rt_padprof_layer_db(n64rt_padeff_t *dst, const n64rt_padeff_t *src)
+{
+    for (unsigned b = 0; b < PADPROF_NBTN; b++) if (((src->has & ~dst->has) >> b) & 1u) dst->src[b] = src->src[b];
+    dst->has |= src->has;
+    dst->dm0 = src->m0 & ~dst->m0; dst->dv0 = src->v0 & dst->dm0;
+    dst->dm1 = src->m1 & ~dst->m1; dst->dv1 = src->v1 & dst->dm1;
+    dst->on |= src->on;
+}
+/* a file's profile over every player's and kind of pad's (db: the database's line, under them), and its Dock styles over the ones before (a later file's, the
+ * game's, beats default.pad's): the result is 1 if any pad has anything */
+static inline int n64rt_padprof_add_as(n64rt_padset_t *set, const n64rt_padprof_t *p, int db)
 {
     int on = 0;
     for (unsigned pl = 0; pl < 4u; pl++) {
         for (unsigned d = 0; d < PADPROF_NKIND; d++) {
             n64rt_padeff_t e;
             n64rt_padprof_resolve(p, pl, d, &e);
-            n64rt_padprof_layer(&set->eff[pl][d], &e);
+            if (db) n64rt_padprof_layer_db(&set->eff[pl][d], &e); else n64rt_padprof_layer(&set->eff[pl][d], &e);
             on |= set->eff[pl][d].on;
         }
         const unsigned st = n64rt_padprof_style(p, pl, 0), sk = n64rt_padprof_style(p, pl, 1);
-        if (st) set->style[pl] = (uint8_t)st;
-        if (sk) set->sticks[pl] = (uint8_t)sk;
+        if (st && !db) set->style[pl] = (uint8_t)st;
+        if (sk && !db) set->sticks[pl] = (uint8_t)sk;
         if (set->sticks[pl] == 2u) on |= set->eff[pl][4].on = 1;     /* (a pad with its sticks off has a profile: n64rt_padprof_nostick's) */
         const unsigned sw = n64rt_padprof_style(p, pl, 2);
-        if (sw) set->swap[pl] = (uint8_t)sw;
+        if (sw && !db) set->swap[pl] = (uint8_t)sw;
         for (unsigned d = 1; d < 4u; d++) {                          /* (a Dock pad with sticks; swapped, it has a profile: the swap) */
             set->eff[pl][d].swap = set->swap[pl] == 2u;
             if (set->swap[pl] == 2u) on |= set->eff[pl][d].on = 1;
@@ -298,6 +399,7 @@ static inline int n64rt_padprof_add(n64rt_padset_t *set, const n64rt_padprof_t *
     }
     return on;
 }
+static inline int n64rt_padprof_add(n64rt_padset_t *set, const n64rt_padprof_t *p) { return n64rt_padprof_add_as(set, p, 0); }
 /* which of the profiles is controller `index`'s (0 .. 3) with key word `k`: the Pocket's own keys (KEY_TYPE 1), or a Dock pad (2 or 3): without sticks if
  * its player's are off or it is a type 2 pad ("no analog support", whatever its stick bytes: the APF docs give none for it), else of its player's Dock style;
  * any other kind (none, a keyboard, a mouse) has none */
@@ -338,6 +440,15 @@ static inline void n64rt_padprof_nostick(uint16_t src[PADPROF_NBTN], uint32_t *s
 static inline void n64rt_padprof_apply(const n64rt_padeff_t *e, uint32_t *k, uint32_t *set0, uint32_t *set1)
 {
     if (!e || !e->on) return;
+    /* the database's settings, each where the menu's option is at its default (docs/controllers.md: interact.json's defaultval): Stick D-pad, D-pad none,
+     * C buttons none, Start macro none, R as modifier none, dead zone 10 % -- whose code is 3, or 0, the register's value before the Pocket has written the
+     * option, which n64rt_pad_stick reads as 10 % too (n64rt_pad.h) */
+    static const uint32_t f1[5] = { 31u << 15, 3u << 22, 31u << 10, 31u, 31u << 5 }, d1[5] = { 0, 0, 0, 0, 3u << 5 };
+    uint32_t m0 = 0, m1 = 0;
+    if ((e->dm0 & (31u << 10)) && (*set0 & (31u << 10)) == 0) m0 = 31u << 10;
+    for (unsigned i = 0; i < 5u; i++) if ((e->dm1 & f1[i]) && ((*set1 & f1[i]) == d1[i] || (i == 4u && (*set1 & f1[i]) == 0))) m1 |= f1[i];
+    *set0 = (*set0 & ~m0) | (e->dv0 & m0);
+    *set1 = (*set1 & ~m1) | (e->dv1 & m1);
     *set0 = (*set0 & ~e->m0) | e->v0;
     *set1 = (*set1 & ~e->m1) | e->v1;
     if (e->swap) {                                        /* (swap sticks: L stick <-> R stick in Stick, C buttons and D-pad, after every setting) */

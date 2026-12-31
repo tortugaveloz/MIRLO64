@@ -9,7 +9,10 @@ its own parse of the files (regular expressions and dictionaries, not the C's ta
   2. the page's example, as written there: what its comments say, and the handheld's reach with the keys the Pocket has
   3. no file, an empty file, a file of comments or of lines not understood: exactly the v1.0.2 mapping (pad_test.spec), all pad types and settings
   4. random profiles (good and bad lines, sections, case, CR LF and CR, a byte order mark, control characters), one or two files, x random key words,
-     sticks, pad types, players and settings: C == spec"""
+     sticks, pad types, players and settings: C == spec
+  5. the controller database: lines found and passed over by hand (a selector that is not well formed, a profile not wholly understood, a file too big),
+     "database =" in either file, the precedence (your files and the menu over the line), the page's examples (and the handheld's reach with them), and
+     random databases with random files and menus: C == spec"""
 import importlib.util, itertools, os, random, re, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -86,8 +89,10 @@ def statement(val_key, val):
 
 
 def parse(text):
-    """a file -> {section: {'btn': {button: keys}, 'set': {option: value}, 'style': n64 | modern | None}}"""
+    """a file -> {section: {'btn': {button: keys}, 'set': {option: value}, 'style': n64 | modern | None}, '_db': its "database =" (None, 'on', 'off'),
+    '_bad': the lines not understood, '_style': a "dock style" line understood}"""
     out = {s: {'btn': {}, 'set': {}, 'style': None, 'sticks': None, 'swap': None} for s in SECTIONS}
+    out['_db'], out['_bad'], out['_style'] = None, 0, False
     sec = 'all'
     for i, line in enumerate(re.split(r'[\r\n]', text)):          # "Lines end with LF, CR LF or CR"
         if i == 0: line = line.removeprefix('\ufeff')               # "a UTF-8 byte order mark at the start of the file is ignored"
@@ -95,18 +100,71 @@ def parse(text):
         if not line: continue
         if re.search(r'[\x00-\x08\x0a-\x1f\x7f]', line):            # "a control character such as a NUL": the line, or the section line and its lines
             if line.startswith('['): sec = None
+            out['_bad'] += 1
             continue
         if line.startswith('['):                                    # "A line may follow its section on the same line"
             m = re.match(r'\[([^\]]*)\](.*)$', line)
             sec = norm(m.group(1)) if m and norm(m.group(1)) in SECTIONS else None
+            if sec is None: out['_bad'] += 1
             line = m.group(2).strip(' \t') if m else ''
             if not line: continue
-        if sec is None or '=' not in line: continue
-        st = statement(*line.split('=', 1))
+        if sec is None or '=' not in line:
+            out['_bad'] += 1
+            continue
+        key, val = line.split('=', 1)
+        if norm(key) == 'database':                                 # "database = on (a line in any section: it is the file's)"
+            if norm(val) in ('on', 'off'): out['_db'] = norm(val)
+            else: out['_bad'] += 1
+            continue
+        st = statement(key, val)
         if st and st[0] in ('style', 'sticks', 'swap'):
-            if sec in STYLE_IN: out[sec][st[0]] = st[2]
+            if sec in STYLE_IN: out[sec][st[0]] = st[2]; out['_style'] = True
+            else: out['_bad'] += 1
         elif st: out[sec][st[0]][st[1]] = st[2]                    # "A later line for the same name in the same section replaces the earlier one"
+        else: out['_bad'] += 1
     return out
+
+
+def use_db(profs):
+    """"the game's file's line beats default.pad's, and with neither the database is off" (profs: default.pad's, the game's; None for none)"""
+    flags = [p['_db'] for p in profs if p and p['_db']]
+    return bool(flags) and flags[-1] == 'on'
+
+
+DB_MAX = 64 * 1024                                     # "the file has at most 64 KiB (a bigger one is not used)"
+
+
+def db_line(text, hdr):
+    """the database: the profile of the first line that matches the 64-byte header `hdr` and is understood ({} for '-' or nothing), None for no line"""
+    if len(text.encode()) > DB_MAX: return None
+    for i, line in enumerate(re.split(r'\r\n|\r|\n', text)):
+        if i == 0: line = line.removeprefix('\ufeff')
+        line = re.split(r'[#;]', line, maxsplit=1)[0]               # "# or ; starts a comment, to the end of the line"
+        bad = bool(re.search(r'[\x00-\x08\x0a-\x1f\x7f]', line))     # "a control character"
+        words = re.split(r'[ \t]+', line.strip(' \t'))
+        if len(words[0]) != 4: continue
+        hit = all(a == '?' or a.lower() == chr(b).lower() for a, b in zip(words[0], hdr[0x3B:0x3F]))
+        rest = line.strip(' \t')[4:].lstrip(' \t')
+        while rest:
+            w = re.split(r'[ \t]', rest, maxsplit=1)[0]
+            if w[:3].lower() == 'rev':                              # "a word after the ID that starts with rev or crc and is not written exactly as above"
+                if not re.fullmatch(r'[Rr][Ee][Vv]=[0-9]{1,3}(,[0-9]{1,3})*', w): bad = True
+                elif hdr[0x3F] not in [int(x) for x in w[4:].split(',')]: hit = False
+            elif w[:3].lower() == 'crc':
+                if not re.fullmatch(r'[Cc][Rr][Cc]=[0-9A-Fa-f]{16}', w): bad = True
+                elif bytes.fromhex(w[4:]) != bytes(hdr[0x10:0x18]): hit = False
+            else:
+                break
+            rest = rest[len(w):].lstrip(' \t')
+        rest = rest.rstrip(' \t')
+        if not hit: continue
+        if bad: continue
+        if rest == '-': return {}                                    # "(- for the profile) none"
+        prof = parse(rest.replace('|', '\n'))                      # "the profile on one line with | where a file would have a new line"
+        if prof['_bad'] or prof['_db'] or prof['_style']: continue  # "a profile with a line that would not be understood in a file (or a database = or a dock style =)"
+        if not any(prof[s]['btn'] or prof[s]['set'] for s in SECTIONS): continue     # "a line with an ID and no profile ... is skipped too"
+        return prof
+    return None
 
 
 def style(profs, player, what='style'):
@@ -151,21 +209,30 @@ def give_c_keys(src):
         src[c] = {got}
 
 
-def expected(profs, player, keys, joy, s0, s1):
-    """what the N64 controller reads: the files in turn (default.pad, then the game's: what a later one sets replaces), then the v1.0.2 mapping
-    (pad_test.spec) with the keys the profile's buttons have and its options"""
+def expected(profs, player, keys, joy, s0, s1, db=None):
+    """what the N64 controller reads: the files in turn (default.pad, then the game's: what a later one sets replaces), the database's line `db` under them,
+    then the v1.0.2 mapping (pad_test.spec) with the keys the profile's buttons have and its options"""
     typ = keys >> 28
     if typ not in (1, 2, 3):                           # "[pocket] the Pocket's own buttons, [dock] the controllers in the Dock": nothing else
         return spec(keys, joy, s0, s1)
     btn, st, on = {}, {}, False
     less = stickless(profs, player, typ, joy)
-    var = 'nosticks' if less else style(profs, player)  # ("[dock no sticks] instead of [dock n64] or [dock modern], whatever its Dock style")
+    var = 'nosticks' if less else style(profs, player)  # (the files' styles: "The database cannot set it"; "[dock no sticks] instead of [dock n64] or [dock modern]")
     for p in profs:
         b, o, used = for_pad(p, player, typ, var)
         btn.update(b); st.update(o); on = on or used
     on = on or (typ in (2, 3) and style(profs, player, 'sticks') == 'off')     # ("sticks = off alone is a profile for that player's Dock controller")
     swap = typ in (2, 3) and not less and style(profs, player, 'swap') == 'on'
     on = on or swap                                    # ("swap sticks = on alone is a profile for that player's Dock controller")
+    if db:                                             # "A button it sets counts only if neither .pad file sets that button for that controller"
+        b, o, used = for_pad(db, player, typ, var)
+        on = on or used
+        for k, v in b.items(): btn.setdefault(k, v)
+        for name, x in o.items():                      # "An option it sets counts only if neither .pad file sets it ..., and only while that option is at its
+            if name in st: continue                    #  default in the core's menu"
+            w, sh, width, _ = SETTINGS[name]
+            m = ((1 << width) - 1) << sh
+            if ((s0, s1)[w] & m) in (MENU_DEFAULT[w] & m, 0): st[name] = x     # ("or not yet set by the Pocket: the option's 0")
     if not on: return spec(keys, joy, s0, s1)
     for name, x in st.items():
         w, sh, width, _ = SETTINGS[name]
@@ -663,6 +730,148 @@ class Test:
             n += self.against_spec('random %d%s' % (i, ' (two files)' if two else ''), texts, self.random_cases(200))
         self.count('with random profiles', n)
 
+    # 5. the controller database -------------------------------------------------------------------------------------------------------------
+    @staticmethod
+    def hdr(ident, rev=0, crc=bytes(8)):
+        h = bytearray(64); h[0:4] = b'\x807\x12\x40'; h[0x10:0x18] = crc; h[0x3B:0x3F] = ident.encode(); h[0x3F] = rev
+        return bytes(h)
+
+    def db_case(self, label, dbtext, h, texts, cases, by_hand=True):
+        """cases (player, keys, joy, set0, set1[, button, x, y]) with the database `dbtext`, the header `h` and the files texts (default.pad, the game's)"""
+        dbf = self.c.file(dbtext, 'db%d.txt' % self.c.n)
+        d, g = (self.c.file(t) if t is not None else None for t in texts)
+        profs = [file_prof(t) if t is not None else None for t in texts]
+        line = db_line(dbtext, h) if use_db(profs) else None
+        got = self.c.run([c[:5] for c in cases], d, g, opts=['-B', dbf, '-H', h.hex()])
+        for c, gt in zip(cases, got):
+            w = expected([p for p in profs if p], *c[:5], db=line)
+            want = tuple(c[5:]) if by_hand else w
+            if gt != want or w != want:
+                self.fail('DATABASE %s %s: C %s, spec %s%s' % (label, tuple('%x' % x for x in c[:5]), gt, w, ', by hand %s' % (want,) if by_hand else ''))
+        self.count('database by hand' if by_hand else 'with random databases', len(cases))
+
+    def database(self):
+        H = self.hdr
+        on = 'database = on\n'
+        M = S_LSTICK
+        # opt-in: no "database = on", no line; either file's; the game's file over default.pad's
+        DB = 'NSM? [dock] Z = ZL | L = L\n'
+        for label, texts, want in (('no file', (None, None), N['L']), ('no "database ="', ('A = A\n', None), N['L']),
+                                   ('default.pad on', (on, None), N['Z']), ('the game on', (None, on), N['Z']),
+                                   ('default on, the game off', (on, 'database = off\n'), N['L']), ('default off, the game on', ('database = off\n', on), N['Z']),
+                                   ('on, under an unknown section', ('[nowhere]\n' + on, None), N['L']), ('database = yes', ('database = yes\n', None), N['L'])):
+            self.db_case('opt-in: ' + label, DB, H('NSME'), texts, [(1, T3 | b('L2'), CENTRE, 0, M, want, 0, 0)])
+        # review 2, M3: a selector that is not well formed makes the whole line one that is skipped (it matched by its ID alone, and its "[dock]" was lost)
+        m3 = 'NSM? crc = FFFFFFFFFFFFFFFF [dock] Z=ZL | Start=none\nNSME B=X\n'
+        self.db_case('M3 crc with spaces', m3, H('NSME'), (on, None), [
+            (1, T3 | b('L2'), CENTRE, 0, M, N['L'], 0, 0),                             # not the first line's Z on ZL
+            (0, T1 | b('start'), CENTRE, 0, M, N['START'], 0, 0),                      # nor its Start = none
+            (0, T1 | b('X'), CENTRE, 0, M, N['B'] | N['CRIGHT'], 0, 0),               # the second line: X is B (and C-Right, which keeps its key)
+        ])
+        # review 3, F6: an ID with no profile (a forgotten line, a bare "????") is not understood, so it does not stand in the way of the lines after it; ";"
+        # ends a database line as "#" does (not only its part up to the next "|")
+        for blank in ('NSME', 'NSME   # TODO', '????', 'NSME crc=0123456789ABCDEF', 'NSME | |', 'NSME [dock]'):
+            self.db_case('no profile %r' % blank, blank + '\nNSM? [dock] Z = ZL | L = L\n', H('NSME', crc=bytes.fromhex('0123456789ABCDEF')), (on, None), [
+                (1, T3 | b('L2'), CENTRE, 0, M, N['Z'], 0, 0)])                      # the second line's Z on ZL (and L on L)
+        self.db_case('";" ends the line', 'NSME [dock] Z = ZL ; L = L | L = L\n', H('NSME'), (on, None), [
+            (1, T3 | b('L2'), CENTRE, 0, M, N['Z'] | N['L'], 0, 0)])                  # Z on ZL, and L keeps ZL: "| L = L" is in the comment
+        # review 3, F5: the database's dead zone counts while the menu's is at its default, 10 % (code 3), or not yet written by the Pocket (0); not at 20 %
+        dz_db = 'NSME [dock] dead zone = 40\n'
+        st = joy(0x80 + 40, 0x80, 0x80, 0x80)                                         # (a stick a little off centre: inside 40 %, outside 10 % and 20 %)
+        for menu_code, used in ((3, True), (0, True), (5, False)):
+            c = (1, T3, st, 0, M | menu_code << 5)
+            got = self.c.run([c], self.c.file(on), opts=['-B', self.c.file(dz_db), '-H', H('NSME').hex()])[0]
+            want = spec(T3, st, 0, M | (9 if used else menu_code) << 5)              # (40 % is code 9)
+            w = expected([file_prof(on)], *c, db=db_line(dz_db, H('NSME')))
+            if got != want or w != want: self.fail('DATABASE dead zone, menu code %d: C %s, spec %s, by hand %s' % (menu_code, got, w, want))
+            self.count('database by hand', 1)
+        for bad in ('rev = 1', 'rev=-1', 'rev=1,', 'rev=0001', 'REV', 'revision=1', 'crc=0123', 'crc=0123456789ABCDEFG', 'crc=012345678 9ABCDEF0', 'CRC:0123456789ABCDEF'):
+            self.db_case('malformed %r' % bad, 'NSME %s [dock] Z = ZL\nNSM? [dock] L = L\n' % bad, H('NSME', rev=1), (on, None), [
+                (1, T3 | b('L2'), CENTRE, 0, M, 0, 0, 0),                              # the second line (ZL is nothing: L is on L), never the first
+                (1, T3 | b('L1'), CENTRE, 0, M, N['Z'] | N['L'], 0, 0)])
+        for bad in ('[dock] Z = ZL | foo = bar', '[dock] Z = ZL | [nowhere] A = B', '[dock] Z = ZL | dead zone = -5', '[dock] Z = ZL | database = off',
+                    '[dock] Z = ZL | Z', '[dock] Z = ZL\x00| A = B', '[dock] Z = ZL | stick = L stick\x01'):
+            self.db_case('a profile not wholly understood %r' % bad, 'NSME %s\nNSM? [dock] L = L\n' % bad, H('NSME'), (None, on), [
+                (1, T3 | b('L2'), CENTRE, 0, M, 0, 0, 0)])
+        self.db_case('rev= and crc= by hand', 'NSME crc=0123456789ABCDEF -\nNSME rev=1,2 [pocket] C-Up = Select\nnsm? [pocket] A = B\n', H('NSME'), (on, None), [
+            (0, T1 | b('B'), CENTRE, 0, M, N['A'] | N['B'], 0, 0)])                   # the "?" line (lower case matches)
+        self.db_case('rev=', 'NSME crc=0123456789ABCDEF -\nNSME rev=1,2 [pocket] C-Up = Select\nnsm? [pocket] A = B\n', H('NSME', rev=2), (on, None), [
+            (0, T1 | b('select'), CENTRE, 0, M, N['CUP'] | N['CDOWN'], 0, 0), (0, T1 | b('B'), CENTRE, 0, M, N['B'], 0, 0)])
+        self.db_case('crc= "-"', 'NSME crc=0123456789ABCDEF -\nNSME rev=1,2 [pocket] C-Up = Select\nnsm? [pocket] A = B\n',
+                     H('NSME', rev=2, crc=bytes.fromhex('0123456789abcdef')), (on, None), [
+            (0, T1 | b('select'), CENTRE, 0, M, N['CDOWN'], 0, 0), (0, T1 | b('B'), CENTRE, 0, M, N['B'], 0, 0)])   # the hack: nothing, and the search ends
+        # a database over 64 KiB is not used at all (no line cut at the boundary read as the file's end)
+        big = '#' * (DB_MAX - 11) + '\nNSME A = B\n'
+        self.db_case('over 64 KiB', big, H('NSME'), (on, None), [(0, T1 | b('B'), CENTRE, 0, M, N['B'], 0, 0)])
+        fit = '#' * (DB_MAX - 12) + '\nNSME A = B\n'
+        assert len(big) == DB_MAX + 1 and len(fit) == DB_MAX
+        self.db_case('64 KiB exactly', fit, H('NSME'), (on, None), [(0, T1 | b('B'), CENTRE, 0, M, N['A'] | N['B'], 0, 0)])
+        # review 2, M5: the line fills in what you left alone -- a button your files set, an option your files set or the menu has changed, are yours
+        DB5 = 'NSM? [dock] Z = ZL | stick = L stick | start macro = none | c buttons = R stick\n'
+        self.db_case('M5: the menu\'s options', DB5, H('NSMJ'), (on, None), [
+            (1, T3, joy(0x80, 0x00, 0x80, 0x80), 0, 0, 0, 0, 80),                     # menu Stick at its default (D-pad): the line's L stick
+            (1, T3, joy(0x80, 0x80, 0x00, 0x80), 0, 2 << 15, N['CLEFT'], -80, 0),     # menu Stick R stick (changed): the menu's (and the line's C buttons)
+            (1, T3 | b('select', 'R2'), CENTRE, 0, M | 14, N['START'], 0, 0),         # menu Start macro C-Down + C-Up (changed): the macro stays
+            (1, T3 | b('start'), CENTRE, 0, M, N['START'], 0, 0),
+            (1, T3, joy(0x80, 0x80, 0xFF, 0x80), 0, M, N['CRIGHT'], 0, 0),            # C buttons at the default (none): the line's R stick
+            (1, T3, joy(0x80, 0x80, 0xFF, 0x80), 0, M | 3 << 10, 0, 0, 0),            # C buttons D-pad (changed): the menu's (the stick does nothing)
+        ])
+        self.db_case('M5: your files', DB5, H('NSMJ'), (on + '[all]\nZ = R\n[p2]\nc buttons = none\n', None), [
+            (0, T3 | b('R1'), CENTRE, 0, M, N['Z'] | N['R'], 0, 0),                   # default.pad's Z (in [all]) over the line's [dock] Z = ZL
+            (0, T3 | b('L2'), CENTRE, 0, M, N['L'], 0, 0),                             # so ZL is L
+            (0, T3, joy(0x80, 0x80, 0xFF, 0x80), 0, M, N['CRIGHT'], 0, 0),            # player 1's C buttons: the line's
+            (1, T3, joy(0x80, 0x80, 0xFF, 0x80), 0, M, 0, 0, 0),                       # player 2's: default.pad's none
+        ])
+        self.db_case('M5: the game file over the line', DB5, H('NSMJ'), (on, '[p1]\nZ = L\nstart macro = C-Left + C-Right\n'), [
+            (0, T3 | b('L1'), CENTRE, 0, M, N['Z'], 0, 0),
+            (0, T3 | b('X', 'Y'), CENTRE, 0, M, N['START'], 0, 0),
+            (1, T3 | b('L2'), CENTRE, 0, M, N['Z'] | N['L'], 0, 0),                   # player 2: the line's Z on ZL (and L keeps ZL)
+        ])
+        # the page's database example, as written there, with "database = on" in default.pad: the handheld reaches every button but L and the D-pad
+        ex = re.search(r'### The controller database.*?```\n(.*?)```', DOC, re.S).group(1)
+        m0, m1 = MENU_DEFAULT
+        for ident, rev in (('NSME', 0), ('NSMJ', 0), ('NZLE', 0), ('NZLP', 1)):
+            cases = [(0, T1 | b(*combo), 0, m0, m1) for n in (1, 2) for combo in itertools.combinations(HANDHELD_KEYS, n)]
+            self.db_case('page example %s' % ident, ex, H(ident, rev), (on, None), cases, by_hand=False)
+            got = self.c.run(cases, self.c.file(on), opts=['-B', self.c.file(ex), '-H', H(ident, rev).hex()])
+            reach = 0
+            for g in got: reach |= g[0]
+            want = sum(N[x] for x in ('A', 'B', 'Z', 'R', 'START', 'CUP', 'CDOWN', 'CLEFT', 'CRIGHT'))
+            if reach != want: self.fail('DATABASE page example %s: the handheld reaches %04x, not every button but L and the D-pad (%04x)' % (ident, reach, want))
+        self.db_case('page example', ex, H('NSME'), (on, None), [
+            (0, T1 | b('select', 'start'), 0, m0, m1, N['START'], 0, 0),               # Super Mario 64 on the handheld: Select + Start is Start
+            (0, T1 | b('start'), 0, m0, m1, N['CUP'], 0, 0),                           # Start alone C-Up
+            (1, T3, joy(0x80, 0x00, 0x80, 0x80), m0, m1, 0, 0, 80),                    # the Dock: the left stick
+            (1, T3 | b('L2'), CENTRE, m0, m1, N['Z'], 0, 0),                           # Z on ZL
+            (1, T3, joy(0x80, 0x80, 0xFF, 0x80), m0, m1, N['CRIGHT'], 0, 0),           # C buttons on the right stick
+        ])
+        self.db_case('page example, the hack', ex, H('NSME', crc=bytes.fromhex('0123456789ABCDEF')), (on, None), [
+            (1, T3 | b('L2'), CENTRE, m0, m1, N['L'], 0, 0)])                          # its crc= line: nothing
+        self.db_case('page example, OoT 1.1', ex, H('NZLE', 1), (on, None), [(1, T3 | b('up'), CENTRE, m0, m1, N['DUP'], 0, 0)])
+        self.db_case('page example, OoT 1.2', ex, H('NZLE', 2), (on, None), [(1, T3 | b('up'), CENTRE, m0, m1, 0, 0, 80)])    # not rev=0,1: no line
+        # random databases (selectors well and badly formed, profiles from the random generator), files with "database =", menus
+        rng = self.rng
+        ids = ['NSME', 'NSM?', 'NSMJ', 'nsme', '????', 'N?ME', 'NZLE', 'NSM', 'NSMEE']
+        crcs = [bytes.fromhex('0123456789ABCDEF'), bytes.fromhex('FEDCBA9876543210')]
+        sels = ['rev=0', 'rev=1', 'rev=0,1', 'rev=2', 'REV=1', 'rev=1,', 'rev=x', 'rev=0001', 'rev = 1', 'rev', 'revision=1', 'rev=-1',
+                'crc=' + crcs[0].hex().upper(), 'crc=' + crcs[1].hex(), 'CRC=' + crcs[0].hex(), 'crc=0123', 'crc = ' + crcs[0].hex(), 'crcXYZ', 'crc=' + 'G' * 16]
+        for i in range(400):
+            lines = []
+            for _ in range(rng.randrange(1, 8)):
+                r = rng.random()
+                if r < .1: lines.append(rng.choice(['# comment', '', 'garbage line', '\ufeffNSME [dock] Z = ZL', 'NSME [dock] Z = ZL\x00']))
+                else:
+                    q = [rng.choice(ids)] + rng.sample(sels, rng.choice((0, 0, 1, 1, 2)))
+                    body = rng.choice(['-', '', ' | '.join(re.split(r'\r\n|\r|\n', self.rnd_profile())[:5]), '[dock] Z = ZL | stick = L stick | start macro = none',
+                                       '[pocket] C-Up = Start | start macro = C-Down + C-Up', 'dead zone = 30 | r modifier = half | d-pad = D-pad'])
+                    lines.append(' '.join(q) + ('  ' + body if body else '') + rng.choice(['', '  # a game']))
+            dbtext = rng.choice(['\n', '\r\n', '\r']).join(lines) + '\n'
+            h = H(rng.choice(['NSME', 'NSMJ', 'NZLE', 'nsmE']), rev=rng.choice([0, 1, 2]), crc=rng.choice(crcs + [bytes(8)]))
+            dtext = self.rnd_profile() + rng.choice(['', 'database = off\n', 'database = on\n', 'database = on\n', 'database = maybe\n'])
+            gtext = self.rnd_profile() + rng.choice(['', '', 'database = off\n', 'database = on\n', '[nowhere]\ndatabase = on\n'])
+            texts = (dtext if rng.random() < .8 else None, gtext if rng.random() < .5 else None)
+            self.db_case('random %d' % i, dbtext, h, texts, self.random_cases(120), by_hand=False)
+
     def main(self):
         self.by_hand()
         self.picker()
@@ -670,6 +879,7 @@ class Test:
         self.doc_styles()
         self.no_profile()
         self.random()
+        self.database()
         print('padprof_test: %s: %s' % (', '.join('%d %s' % (v, k) for k, v in self.counts.items()), 'FAIL (%d)' % self.fails if self.fails else 'PASS'))
         return 1 if self.fails else 0
 

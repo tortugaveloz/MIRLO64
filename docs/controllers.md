@@ -53,13 +53,15 @@ controllers layouts and options of their own, for every game or for one, so a ga
 The core reads, when a game starts and at "Restart Game":
 
 * `/Assets/n64/common/default.pad`: your profile for every game;
-* `/Saves/n64/common/<the game's ROM name>.pad` (the name of the ROM without its extension, as the GameShark file `<name>.gs` next to it): the game's own.
+* `/Saves/n64/common/<the game's ROM name>.pad` (the name of the ROM without its extension, as the GameShark file `<name>.gs` next to it): the game's own;
+* `/Assets/n64/common/n64paddb.txt`, the controller database ([below](#the-controller-database)), only if one of the two files says `database = on`.
 
 With neither file nothing changes: the controllers are exactly as the options and the Controls menu make them. A profile does not show in the menu.
 
 **Which file wins.** Each file is first worked out on its own for each controller (its sections, below). Then **whatever the game's file sets** (a button or an
 option, in any of its sections) **replaces what `default.pad` gives that controller**, and what neither file sets is the core's menu. So a game's `[all] Z = L`
-beats a `[dock] Z = ZL` in `default.pad`.
+beats a `[dock] Z = ZL` in `default.pad`. The database's line for the game, when it is on, only fills in what neither file sets, and what you set in the menu
+beats it ([below](#the-controller-database)).
 
 ### The file
 
@@ -121,6 +123,9 @@ the buttons as the profile left them: the Start macro's C-Down + C-Up is the key
 | `start macro` | `none`, `C-Down + C-Up`, `C-Left + C-Right`, `C-Down + C-Left`, `C-Down + C-Right`, `C-Up + C-Left`, `C-Up + C-Right`, `Select + Start` (the two in either order) |
 | `r modifier` (or `R as modifier`) | `none`, `face C buttons` (or `face`), `joystick half press` (or `half`) |
 | `dead zone` (or `stick dead zone`) | `0` to `70` in steps of 5: one to three digits (no sign), with a `%` after them or not (`25`, `25 %`, `025`) |
+
+`database = on` (a line in any section: it is the file's) turns the [controller database](#the-controller-database) on, `database = off` off; the game's
+file's line beats `default.pad`'s, and with neither the database is off.
 
 They do what the menu's options of the same name do. So `d-pad = D-pad` under `[dock]` gives the Dock's controllers the Nintendo 64's D-pad while the handheld's
 D-pad stays the joystick. Set `stick` too in `[dock]`: the menu's default, D-pad, would leave a Dock controller's stick unused.
@@ -255,13 +260,50 @@ swap sticks = on
 Leave the Pocket's Controls menu (the Pocket's own per-game button mapping) at its default for a game that has a profile: the Controls menu comes first, for every
 controller, and the profile on top of it. The core cannot see what the Controls menu did, so a profile that names a key the menu moved names the wrong one.
 
+### The controller database
+
+`/Assets/n64/common/n64paddb.txt` gives games profiles by their cartridge, as `n64savedb.txt` gives their save type: one line a game, the profile on one line
+with `|` where a file would have a new line. It is used only when `database = on` is in `default.pad` (for every game) or in the game's file (for that game).
+
+```
+# <ID> [rev=<versions>] [crc=<CRC1><CRC2>]  <profile>
+NSME crc=0123456789ABCDEF -        # (an example) a hack that keeps Super Mario 64's ID: nothing from the next line
+NSM?  [pocket] C-Up = Start | start macro = C-Down + C-Up | [dock] stick = L stick | Z = ZL | L = L | c buttons = R stick
+NZL? rev=0,1  [pocket] C-Up = Start | start macro = C-Down + C-Up | [dock] stick = L stick | Z = ZL | L = L | d-pad = D-pad
+```
+
+* **ID**: the four characters at 0x3B of the ROM header (the game's code and its region: `NSME` is Super Mario 64, USA); `?` matches any character, usually the
+  region (`NSM?`: every region).
+* `rev=0,1` (optional): the line is for those versions of the cartridge only (the header's byte 0x3F), 1 to 3 digits each.
+* `crc=` (optional): the header's CRC1 and CRC2 (0x10 to 0x17), 16 hex digits: one ROM exactly. A ROM hack keeps the ID of its game but not its CRCs, so this is how
+  a hack gets a line of its own, or (`-` for the profile) none of its game's.
+* `#` or `;` starts a comment, to the end of the line (in a line of the database, `;` ends the whole line, not only its part up to the next `|`). Lines end as
+  in a profile, and the file has at most 64 KiB (a bigger one is not used).
+* A line with anything it does not understand is skipped whole, as if it were not there: a word after the ID that starts with `rev` or `crc` and is not written
+  exactly as above (`crc = ...` with spaces), a control character, a profile with a line that would not be understood in a file (or a `database =`, a
+  `dock style =`, a `sticks =` or a `swap sticks =`), or no profile at all (an ID alone). A line that is for a game but gives it nothing has `-` for its profile.
+* The **first line that matches and is understood wins**, so a `crc=` or `rev=` line goes before its game's line, and a `?` line after the lines of a region.
+
+What a line gives is the least it can: **your files and your menu beat it**.
+
+* A button it sets counts only if neither `.pad` file sets that button for that controller.
+* An option it sets counts only if neither `.pad` file sets it for that controller, and only while that option is at its default in the core's menu (in bold
+  [above](#options-in-the-cores-menu), or not yet set by the Pocket): an option you changed in the menu is yours.
+* The Pocket's Controls menu is not covered: it comes first, for every controller, and the core cannot see it. With `database = on`, as with a profile, leave
+  the Controls menu at its default for the game (a line such as `[pocket] C-Up = Start` assumes the Pocket's Start key is the one the table at the top of this
+  page gives).
+
+A database line should describe what the game needs for any player: the Pocket's buttons (`[pocket]`: every button the game uses on the handheld's own keys) and
+the Dock's controllers (`[dock]`: the left stick, Z on the Z trigger, L on L, the C buttons on the right stick, the D-pad as the game wants it).
+
 **When it is read.** The files are read when the game starts and at "Restart Game"; a change counts from the next start. A Sleep and a Memory keep the profile
 the game had when they were made: a state put back has its own, whatever the files say now. A real N64 controller on the Analogizer's SNAC port is the game's own
-and has no profile. With no file, the start sends the Pocket three short requests (two files looked for, the ROM's name) and the game's clock does not count the
+and has no profile. With no file, the start sends the Pocket three short requests (two files looked for, the ROM's name; the database is looked for only when a file
+asks for it) and the game's clock does not count the
 time they take. A Pocket that does not answer a request within half a second is not asked again: a file already read stays in use (`default.pad`, if the
 request that failed was for the game's file), and nothing more is read; if it was the first request, no profile is used. The time the start takes for them
 is an estimate, not a measurement: from the times measured for the Pocket's answers to such requests (16 to 20 ms to give the ROM's name, 50 ms to make a
-file: [mips.md](mips.md)), about 50 to 75 ms with no file, and 100 to 150 ms with both files.
+file: [mips.md](mips.md)), about 50 to 75 ms with no file, 100 to 150 ms with both files, and up to about 250 ms with the database on as well.
 
 ## Controllers in the Dock
 
