@@ -145,9 +145,14 @@ int main(void)
      * the Pak in, which is how the core starts): without it the console has 4 MiB */
     if ((apf_interact_interact0_read() >> 25) & 1u) g.mem_size = 0x400000u;
     g.cic = cic;
-    /* The controller profiles, if the card has them (n64rt_padfile.c: /Assets/n64/common/default.pad, the game's /Saves/n64/common/<ROM name>.pad), before the
-     * picker, which reads the controller through them too. With neither file nothing changes (the boot takes the time the look took out of Count) */
-    n64rt_padfile_load();
+    /* The controller profiles, if the card has them (n64rt_padfile.c: /Assets/n64/common/default.pad, the game's /Saves/n64/common/<ROM name>.pad, and the
+     * database n64paddb.txt's line for this header if one of them asks for it), before the picker, which reads the controller through them too. With neither
+     * file nothing changes (the boot takes the time the look took out of Count) */
+    {
+        unsigned char hdr[0x40];
+        for (u32 i = 0; i < 0x40u; i++) hdr[i] = (unsigned char)rom_byte(i);
+        n64rt_padfile_load(hdr);
+    }
     /* "GameShark" in the same setting (bit 26: the list's 2 and 3): the player picks the game's cheats first, and the game starts when Start is pressed
      * (n64rt_gspick.c). Nothing else of the start is different: the picker is not run, nor its scan-out set up, without the setting. */
     if ((apf_interact_interact0_read() >> 26) & 1u) {

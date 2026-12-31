@@ -332,7 +332,7 @@ void n64rt_os_count_rewind(u64 cycles);
 /* the GameShark picker (n64rt_gspick.c): the ROM's first 0x40 bytes, a .z64's; returns when the game is to start */
 void n64rt_gspick(const u8 *head);
 /* the controller profiles (n64rt_padfile.c, n64rt_padprof.h): read at the game's start; a controller's (0 .. 3, its key word), 0 with none */
-void n64rt_padfile_load(void);
+void n64rt_padfile_load(const unsigned char *hdr);    /* hdr: the ROM header's first 0x40 bytes (the database's key) */
 extern u64 n64rt_padfile_cycles;            /* (the time it took: the boot takes it out of Count, as the picker's) */
 struct n64rt_padeff_s;
 const struct n64rt_padeff_s *n64rt_padfile_eff(int index, u32 k);

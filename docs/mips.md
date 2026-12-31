@@ -1143,7 +1143,9 @@ each button sends, and the runtime sees only the resulting key bits (so remappin
   when the game starts (and at Restart Game) the runtime opens `/Assets/n64/common/default.pad` and `/Saves/n64/common/<ROM name>.pad` (GETFILE gives the ROM's
   path) into data slot 10 (the GameShark file's: no file of its own, not nonvolatile, a `size_maximum` of 4 MiB) and reads a file of at most 16 KiB to its buffer,
   the RDRAM's start, which it zeroes again afterwards. Each file is resolved for each player and kind of pad on its own, and the game's is laid over
-  `default.pad`'s (`n64rt_padprof_layer`). A profile moves keys and replaces settings for the Pocket's keys (`KEY_TYPE` 1), the Dock's pads (2, 3: with `[dock n64]` or `[dock modern]` for the
+  `default.pad`'s (`n64rt_padprof_layer`). Only if a file says `database = on`, the database `/Assets/n64/common/n64paddb.txt` (at most 64 KiB) is read too,
+  and its line for the ROM's header (`n64rt_paddb_line`: the ID, the version or the CRCs; a line not wholly understood is passed over) fills in what neither file
+  gives (`n64rt_padprof_layer_db`), each of its settings only while the menu's option is at its default. A profile moves keys and replaces settings for the Pocket's keys (`KEY_TYPE` 1), the Dock's pads (2, 3: with `[dock n64]` or `[dock modern]` for the
   players whose `dock style` a file sets, as the Dock gives no model; `[dock no sticks]` for a pad without sticks -- a player's `sticks = off`, for a pad whose
   sticks do not work (over USB before firmware 3.0, the Dock was reported to drop the high bits of X: #118), or any type 2 pad, whatever its stick bytes
   (`n64rt_padprof_pick` is not given them; `n64rt_pad_map` still reads them, as before, when no profile is in force) --, which then has no stick setting and a
@@ -1152,7 +1154,8 @@ each button sends, and the runtime sees only the resulting key bits (so remappin
   with no file nothing is applied. With no file the start makes three commands (two OPENFILEs, a GETFILE), each given 0.5 s as the picker's are (after a timeout no other is made, and a file
   read before it stays in use),
   and the boot takes their time out of Count as it does the picker's (`n64rt_padfile_cycles`). Their time is not measured; estimated from the GETFILE
-  (16 to 20 ms) and the open with flags 3 (50 ms) measured above, the start takes about 50 to 75 ms more with no file, and 100 to 150 ms with both files. Tested by `test/padprof_test.py` (host) and
+  (16 to 20 ms) and the open with flags 3 (50 ms) measured above, the start takes about 50 to 75 ms more with no file, 100 to 150 ms with both files, and up to about 250 ms with the database (one more
+  OPENFILE and a READ of up to 64 KiB) as well. Tested by `test/padprof_test.py` (host) and
   `sim/mips_soc/padprof_check.py` (the SoC).
 - **Button codes** (Modifier, Start): 1 is the Pocket's L, 2 R, 3 ZL, 4 ZR, 5 none, 6 A, 7 B, 8 X, 9 Y,
   10 Select, 11 Start, any other value none; 0 is the
@@ -1384,7 +1387,7 @@ set, a fault of a fetch. `TB_TLBDUMP=1` prints both TLBs at a mismatch (the RTL'
 | Test | How it runs | What it checks |
 |---|---|---|
 | `pad_test.py` | on the host (needs gcc) | `n64rt_pad_map()` against an independent table, over every combination of settings |
-| `padprof_test.py` | on the host (needs gcc) | the controller profiles (`n64rt_padprof.h`) against a parse and a mapping written from [controllers.md](controllers.md#controller-profiles-the-pockets-buttons-and-the-docks-controllers-apart) alone: cases worked out by hand (each a regression of a review's finding), the page's examples, the handheld's reach with its own keys, v1.0.2 exactly with no profile, random profiles and files |
+| `padprof_test.py` | on the host (needs gcc) | the controller profiles (`n64rt_padprof.h`) against a parse and a mapping written from [controllers.md](controllers.md#controller-profiles-the-pockets-buttons-and-the-docks-controllers-apart) alone: cases worked out by hand (each a regression of a review's finding), the page's examples, the handheld's reach with its own keys, v1.0.2 exactly with no profile, random profiles and files, the database's lines and precedence by hand and at random |
 | `pkg_test.py` | on the host | `data.json`'s slots against `layout.h`, and slot 10, which the controller profiles are read through: no file of its own, not nonvolatile, at `LAYOUT_GSIO`, big enough |
 | `savedb_host.c` | on the host, with the address sanitiser (the command is in its header) | the database's lookup: its cases, the homebrew header, the shipped file, random bytes |
 | `tlb_insn_host.py` | on the host (needs gcc) | the runtime's TLB instructions against a model of the VR4300's registers, on random operations |
@@ -1392,7 +1395,7 @@ set, a fault of a fetch. `TB_TLBDUMP=1` prints both TLBs at a mismatch (the RTL'
 | `tlb_bench.mk` | the same, with a runtime built with `TLBPROF=1` | the TLB instructions' results and their cost |
 | `tlbkeep_test.mk` | a ROM with a refill handler of its own | the entries kept when a `tlbwr` puts them out, and each rule that drops one |
 | `mem4_test.mk` | a ROM that sizes the memory itself | the "Expansion Pak" setting: 8 MiB with it, 4 MiB without (`INTERACT=0x10000138:1` in the simulator) |
-| `padprof_rom.mk` | a ROM that reads the four controllers through the PIF and logs each new answer, and the Count it started with | the controller profiles on the SoC: `sim/mips_soc/padprof_check.py <tb_soc> <n64rt.bin> <padprof_rom.z64> <out dir>` runs it with no file, with `default.pad` and the game's file, with a `default.pad` over 16 KiB, with four Dock pads of both Dock styles, none and without sticks, with swapped sticks, and with no Pocket (`POCKET_FS`, `PAD` .. `PAD4`, `INTERACT`), and checks each log against `padprof_host.c` and the Pocket's commands; `BASE=<v1.0.2's n64rt.bin>` compares the start's time and the game's Count with v1.0.2's |
+| `padprof_rom.mk` | a ROM that reads the four controllers through the PIF and logs each new answer, and the Count it started with | the controller profiles on the SoC: `sim/mips_soc/padprof_check.py <tb_soc> <n64rt.bin> <padprof_rom.z64> <out dir>` runs it with no file, with `default.pad` and the game's file, with a `default.pad` over 16 KiB, with four Dock pads of both Dock styles, none and without sticks, with swapped sticks, with no Pocket, and with the database on (`POCKET_FS`, `PAD` .. `PAD4`, `INTERACT`), and checks each log against `padprof_host.c` and the Pocket's commands; `BASE=<v1.0.2's n64rt.bin>` compares the start's time and the game's Count with v1.0.2's |
 | `restart_test.mk` | a ROM that reads its Transfer Pak's status once, a moment after it starts, and leaves the RSP, the RDP and the AI busy | "Restart Game": `sim/mips_soc/restart_check.sh pak` loads the Game Boy ROM while the game runs and chooses the action twice, and checks that the first status the restarted game reads has the cartridge in, that the cartridge's RAM is written to its save file, and that the hardware's registers are the same at every start; `preload` checks a ROM loaded before the game starts; `game <rom>` compares a game's pictures at each start (`INTERACT_AT`, `SLOT_AT` and `POCKET_FS` are the bench's: above) |
 | `Makefile` (`pak_test`) | a program for `sim/mips_soc`, with `+gbcart=` | libultra's Controller Pak file system and Transfer Pak functions on `n64rt_pak.c` |
 | `si_test.mk` | a ROM and a runtime built for it | libultra's controller, EEPROM and pak code, and a pad that comes and goes |
