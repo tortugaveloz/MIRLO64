@@ -6,8 +6,8 @@
 # [dock]: every Dock pad, players 1-4, one layout for both kinds: on an N64-shaped pad (8BitDo 64) mostly the N64's own keys (Z trigger = ZL, L, R,
 #   C on the right stick; a game with no use for L or R may put another button there), on a modern pad the same plus X, Y, ZR and Select.
 #   [dock modern]: only where the two cannot share one layout, for players with "dock style = modern". [dock no sticks]: only where the core's
-#   automatic stick-less layout is not right for the game ("sticks = off", or a pad without sticks). A USB or 2.4 GHz pad needs "sticks = off"
-#   for its player in default.pad; an Xbox pad (its sticks arrive swapped) "swap sticks = on".
+#   automatic stick-less layout is not right for the game ("sticks = off", or a pad the Dock reports without analog sticks). A pad whose sticks
+#   do not work needs "sticks = off" for its player in default.pad; one whose sticks arrive swapped (before firmware 3.0) "swap sticks = on".
 # Keys are read from each ROM's header (ID at 0x3B; CRC1/CRC2 at 0x10 for ROM hacks and other non-retail ROMs). The first line that matches wins:
 # crc= lines first, then the cartridges by ID.
 
