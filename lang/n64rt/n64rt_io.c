@@ -566,7 +566,7 @@ static void read_pad(OSContPad *p, int index)
     default: k = apf_input_cont4_key_read(); j = apf_input_cont4_joy_read(); break;
     }
     u32 s0 = apf_interact_interact0_read(), s1 = apf_interact_interact1_read();
-    n64rt_padprof_apply(n64rt_padfile_eff(index, k, j), &k, &s0, &s1);
+    n64rt_padprof_apply(n64rt_padfile_eff(index, k), &k, &s0, &s1);
     n64rt_pad_map(k, j, s0, s1, &p->button, &p->stick_x, &p->stick_y);
     p->errnum = 0;
 #ifdef N64RT_PADLOG

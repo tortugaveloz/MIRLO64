@@ -132,7 +132,7 @@ void n64rt_padfile_load(void)
 }
 
 /* the profile of controller `index` (0 .. 3) with its key word `k` (its KEY_TYPE; a Dock pad's by its player's Dock style): 0 with none */
-const n64rt_padeff_t *n64rt_padfile_eff(int index, u32 k, u32 j)
+const n64rt_padeff_t *n64rt_padfile_eff(int index, u32 k)
 {
-    return s_on ? n64rt_padprof_pick(&s_set, index, k, j) : 0;
+    return s_on ? n64rt_padprof_pick(&s_set, index, k) : 0;
 }

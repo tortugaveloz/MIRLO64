@@ -1281,12 +1281,15 @@ each button sends, and the runtime sees only the resulting key bits (so remappin
   path) into data slot 10 (the GameShark file's: no file of its own, not nonvolatile, a `size_maximum` of 4 MiB) and reads a file of at most 16 KiB to its buffer,
   the RDRAM's start, which it zeroes again afterwards. Each file is resolved for each player and kind of pad on its own, and the game's is laid over
   `default.pad`'s (`n64rt_padprof_layer`). A profile moves keys and replaces settings for the Pocket's keys (`KEY_TYPE` 1), the Dock's pads (2, 3: with `[dock n64]` or `[dock modern]` for the
-  players whose `dock style` a file sets, as the Dock gives no model; `[dock no sticks]` for a pad without sticks -- a player's `sticks = off`, for a pad on
-  USB whose stick bytes the Dock does not pass whole, or a type 2 pad sending none --, which then has no stick setting and a key for each C button it had on a
-  stick only, `n64rt_padprof_nostick`; a player's `swap sticks = on`, for an Xbox controller, swaps the L and R stick in every stick setting) or one player before `n64rt_pad_map()` sees them (`n64rt_padprof_apply`), in the game and in the GameShark picker (whose Start key always counts, profile or not);
+  players whose `dock style` a file sets, as the Dock gives no model; `[dock no sticks]` for a pad without sticks -- a player's `sticks = off`, for a pad whose
+  sticks do not work (over USB before firmware 3.0, the Dock was reported to drop the high bits of X: #118), or any type 2 pad, whatever its stick bytes
+  (`n64rt_padprof_pick` is not given them; `n64rt_pad_map` still reads them, as before, when no profile is in force) --, which then has no stick setting and a
+  key for each C button it had on a stick only, `n64rt_padprof_nostick`; a player's `swap sticks = on`, for a pad whose sticks arrive swapped (an Xbox
+  controller over USB before firmware 3.0, #55), swaps the L and R stick in every stick setting) or one player before `n64rt_pad_map()` sees them (`n64rt_padprof_apply`), in the game and in the GameShark picker (whose Start key always counts, profile or not);
   with no file nothing is applied. With no file the start makes three commands (two OPENFILEs, a GETFILE), each given 0.5 s as the picker's are (after a timeout no other is made, and a file
   read before it stays in use),
-  and the boot takes their time out of Count as it does the picker's (`n64rt_padfile_cycles`). Tested by `test/padprof_test.py` (host) and
+  and the boot takes their time out of Count as it does the picker's (`n64rt_padfile_cycles`). Their time is not measured; estimated from the GETFILE
+  (16 to 20 ms) and the open with flags 3 (50 ms) measured above, the start takes about 50 to 75 ms more with no file, and 100 to 150 ms with both files. Tested by `test/padprof_test.py` (host) and
   `sim/mips_soc/padprof_check.py` (the SoC).
 - **Button codes** (Modifier, Start): 1 is the Pocket's L, 2 R, 3 ZL, 4 ZR, 5 none, 6 A, 7 B, 8 X, 9 Y,
   10 Select, 11 Start, any other value none; 0 is the

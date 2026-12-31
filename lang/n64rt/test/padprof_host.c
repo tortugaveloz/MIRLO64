@@ -64,7 +64,7 @@ int main(int argc, char **argv)
     }
     unsigned pl, k, j, s0, s1;
     while (scanf("%x %x %x %x %x", &pl, &k, &j, &s0, &s1) == 5) {
-        const n64rt_padeff_t *e = on ? n64rt_padprof_pick(&set, (int)pl, k, j) : NULL;
+        const n64rt_padeff_t *e = on ? n64rt_padprof_pick(&set, (int)pl, k) : NULL;
         uint32_t kk = k, x0 = s0, x1 = s1;
         if (picker) { printf("%x\n", (unsigned)n64rt_gspad(n64rt_padprof_picker(e, k, &x0, &x1), j, x0, x1, 0)); continue; }
         n64rt_padprof_apply(e, &kk, &x0, &x1);
