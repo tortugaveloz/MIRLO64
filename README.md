@@ -35,7 +35,7 @@ MIRLO 64 is experimental and not every game works. What is known of v0.7:
 2. Unzip it onto the **root** of the Pocket's SD card, merging with the folders already there. It adds these files:
 
    ```
-   Assets/n64/common/            n64rt.sys (the runtime) and n64savedb.txt; where the games go
+   Assets/n64/common/            n64rt.sys (the runtime), n64savedb.txt and n64paddb.txt; where the games go
    Cores/tortuga.Mirlo64/        the core: mirlo.rev (the bitstream), core.json, ...
    Platforms/n64.json            the platform: Console > Nintendo 64
    Platforms/_images/n64.bin     its image
@@ -77,6 +77,8 @@ The core's own menu on the Pocket. The default of each is in bold.
 | Start button | None, **Start**, Select+Start | The Pocket's button for Start; the Start key it leaves (alone with Select+Start, or with None) is C-up |
 | Modifier | **None**, L, R, ZL, ZR | Held, it turns the face buttons into the four C buttons and it makes the D-pad presses half a joystick press |
 | Restart Game | (an action) | Starts the game over, as a console switched off and on, with everything the Pocket loaded as it is (the ROM, the saves, the Transfer Paks' Game Boy games). It is the last entry. For a game that looks at its Transfer Pak only when it starts: load the Game Boy game with Load Transfer Pak 1 (or 2) while the N64 game runs, then choose Restart Game. A game that looks at its pak again at its menus needs no restart. Nothing restarts by itself ([Restart Game](docs/mips.md#restart-game)) |
+
+A [controller profile](docs/controllers.md#controller-profiles-the-pockets-buttons-and-the-docks-controllers-apart) (a small text file) gives the Pocket's buttons and the Dock's controllers layouts and options of their own, for every game or for one.
 
 ### Saves
 
