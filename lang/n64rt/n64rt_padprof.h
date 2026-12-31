@@ -298,16 +298,16 @@ static inline int n64rt_padprof_add(n64rt_padset_t *set, const n64rt_padprof_t *
     }
     return on;
 }
-/* which of the profiles is controller `index`'s (0 .. 3) with key word `k` and stick word `j`: the Pocket's own keys (KEY_TYPE 1), or a Dock pad (2 or 3):
- * without sticks if its player's are off or it is a type 2 pad sending no stick bytes (n64rt_pad_map's test), else of its player's Dock style; any other kind
- * (none, a keyboard, a mouse) has none */
-static inline const n64rt_padeff_t *n64rt_padprof_pick(const n64rt_padset_t *set, int index, uint32_t k, uint32_t j)
+/* which of the profiles is controller `index`'s (0 .. 3) with key word `k`: the Pocket's own keys (KEY_TYPE 1), or a Dock pad (2 or 3): without sticks if
+ * its player's are off or it is a type 2 pad ("no analog support", whatever its stick bytes: the APF docs give none for it), else of its player's Dock style;
+ * any other kind (none, a keyboard, a mouse) has none */
+static inline const n64rt_padeff_t *n64rt_padprof_pick(const n64rt_padset_t *set, int index, uint32_t k)
 {
     const uint32_t t = KEY_TYPE(k);
     const unsigned pl = (unsigned)index & 3u;
     if (t == 1u) return &set->eff[pl][0];
     if (t != 2u && t != 3u) return 0;
-    if (set->sticks[pl] == 2u || (t == 2u && (j == 0u || j == 0xFFFFFFFFu))) return &set->eff[pl][4];
+    if (set->sticks[pl] == 2u || t == 2u) return &set->eff[pl][4];
     return &set->eff[pl][set->style[pl] == 1u ? 2 : set->style[pl] == 2u ? 3 : 1];
 }
 /* a pad without sticks: no setting that reads one (Stick L or R stick is the D-pad, D-pad or C buttons a stick none), and if C buttons was a stick, each C

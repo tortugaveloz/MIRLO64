@@ -129,8 +129,10 @@ D-pad stays the joystick. Set `stick` too in `[dock]`: the menu's default, D-pad
 
 Controllers for the Dock come in two shapes:
 
-* **N64-shaped** (the 8BitDo 64, the Nintendo Switch Online N64 controller): A and B, no X or Y. The 8BitDo 64's Z trigger arrives as `ZL`, its L as `L`,
-  and its C buttons as the right stick.
+* **N64-shaped** (the 8BitDo 64, the Nintendo Switch Online N64 controller): A and B, no X or Y. Analogue's Dock table gives their A, B, L, R and Start
+  (and the 8BitDo 64's − as Select); the Home or heart button opens the Pocket's menu and never reaches the core. With the Pocket's firmware 3.0, the Z trigger
+  (the 8BitDo 64's left Z) is likely `ZL`, the 8BitDo 64's right Z `ZR`, and the C buttons the right stick, but no document says so and it has not been checked
+  on hardware.
 * **Modern** (the Switch Pro controller, an Xbox controller): A, B, X and Y, `L` and `R` above `ZL` and `ZR` triggers, two sticks.
 
 The core cannot tell them apart: the Dock tells it only whether a controller has sticks, the same for both shapes, and not its maker or model. One `[dock]`
@@ -150,7 +152,7 @@ dock style = modern
 [p2]
 dock style = n64
 [p3]
-sticks = off            # a controller connected by USB (below)
+sticks = off            # a controller whose sticks do not work (below)
 
 # A game's file, for every shape: the left stick is the joystick and the right stick the C buttons,
 # Z on both triggers, L on L, C-Up on the right stick only
@@ -176,13 +178,14 @@ Game.
 A Dock controller **has no sticks** when:
 
 * its player's `sticks = off` (or `sticks = on`, the default), in the same sections as `dock style` and with the same precedence; or
-* it is a controller the Dock reports without sticks and its stick bytes are all 0 or all 1, as the core's own mapping takes it (with other bytes the core
-  reads its sticks, and so does a profile). Only these bytes count: whether the Dock sends them for every controller without sticks has not been checked on
-  hardware, and one that sends other bytes (centred sticks, say) gets its style's layout. `sticks = off` is the fix for such a controller too.
+* it is a controller the Dock reports without analog sticks (Analogue's controller type 2, "no analog support"), whatever stick bytes come with it: the
+  openFPGA documentation does not say what they are for such a controller. (With no profile for it, the core's own mapping still reads them unless they are all 0 or all 1,
+  as it always has.)
 
-A controller connected by USB or by a 2.4 GHz adapter has sticks that do not work (see [known problems](#known-problems)), and the core cannot tell: over USB
-the Dock drops the four high bits of a stick's X axis, so the X it gets repeats 16 times across the stick's travel, and a stick at rest reads the same as a
-working stick pushed to one side. Give such a controller's player `sticks = off` in `default.pad`.
+A controller with sticks is reported with sticks even when they do not work, and the core cannot tell. Before the Pocket's firmware 3.0, over USB, the
+Dock was reported to drop the four high bits of a stick's X axis (upstream issue #118, a Switch Pro controller), so the X the core gets repeats 16 times
+across the stick's travel, and a stick at rest reads the same as a working stick pushed to one side; whether firmware 3.0 still does this is not known. If a
+controller's sticks do not work, give its player `sticks = off` in `default.pad`.
 
 A controller without sticks gets `[dock no sticks]` instead of `[dock n64]` or `[dock modern]`, whatever its player's style: `[all]`, `[dock]`, `[dock no sticks]`,
 its player's. Then, after everything else (the files, the database and the menu):
@@ -196,6 +199,10 @@ its player's. Then, after everything else (the files, the database and the menu)
 So the game's `[dock]` above gives player 3 C-Up on ZR, and Z on ZL only. `sticks = off` alone is a profile for that player's Dock controller (the rules above
 and nothing else); a controller the Dock reports without sticks has a profile, and these rules, only when a line is for it.
 
+The Dock may keep **Down + Select** for itself on a controller without a Home button (Settings → Dock → Input → Hotkey Combo, firmware 3.0). Without sticks,
+the D-pad is the joystick and Select is often C-Down, so pulling the joystick down while pressing C-Down can open the Pocket's menu instead: turn the Hotkey
+Combo off, or give C-Down another key.
+
 ```
 # The same game's file: without sticks, C-Up on R, R on ZR, Z on ZL
 [dock no sticks]
@@ -204,13 +211,13 @@ R = ZR
 Z = ZL
 ```
 
-**An N64-shaped controller without sticks** (an 8BitDo 64 over USB) has no Y or X, the keys the rule gives C-Left and C-Right, and only eight keys (A, B,
+**An N64-shaped controller without sticks** (an 8BitDo 64 with `sticks = off`) has no Y or X, the keys the rule gives C-Left and C-Right, and only eight keys (A, B,
 L, R, ZL, ZR, Select, Start) for the Nintendo 64's ten buttons, with its D-pad as the joystick. So in most layouts C-Left and C-Right, and any button a layout
 puts on Y or X, cannot be pressed on it. No layout fixes this for every game: a key given to C-Left is taken from a button some other game needs (R is the shield,
 the camera or the hop in many games). So in `default.pad` give such a controller only `sticks = off`:
 
 ```
-# default.pad: player 3 has an 8BitDo 64 over USB
+# default.pad: player 3 has an 8BitDo 64 whose stick does not work
 [p3]
 sticks = off
 ```
@@ -227,20 +234,20 @@ L = none
 R = none
 ```
 
-### An Xbox controller: swapped sticks
+### Swapped sticks
 
-The Dock swaps an Xbox controller's two sticks: its left stick arrives as the right one. Every layout (a file's, the database's, the menu's) then has its
-sticks the wrong way round on it. Give its player:
+Before the Pocket's firmware 3.0, the Dock swapped an Xbox controller's two sticks over USB: its left stick arrived as the right one (upstream issue #55).
+Firmware 3.0 fixes this ("Fix: Swapped analog sticks on Xbox controllers when connected via USB"). For a controller whose sticks still arrive swapped (older
+firmware, or any other controller that does this), give its player:
 
 * `swap sticks = on` (or `swap sticks = off`, the default), in the same sections as `dock style` and with the same precedence. After everything else (the
   files, the database and the menu), **Stick**, **C buttons** and **D-pad** set to the L stick read the R stick, and the reverse, so the layout works as
   written. `swap sticks = on` alone is a profile for that player's Dock controller (the swap and nothing else). A controller without sticks has nothing to
   swap.
-* Not checked on hardware: if the Dock also sends an Xbox controller's left stick as its D-pad, then where a layout has **D-pad** set to the D-pad, moving
-  that stick presses the Nintendo 64's D-pad too.
+* Do not set it for a controller whose sticks are not swapped: it would swap them the wrong way.
 
 ```
-# default.pad: player 2 has an Xbox controller
+# default.pad: player 2's controller has its sticks swapped (an Xbox controller over USB, firmware before 3.0)
 [p2]
 swap sticks = on
 ```
@@ -252,7 +259,9 @@ controller, and the profile on top of it. The core cannot see what the Controls 
 the game had when they were made: a state put back has its own, whatever the files say now. A real N64 controller on the Analogizer's SNAC port is the game's own
 and has no profile. With no file, the start sends the Pocket three short requests (two files looked for, the ROM's name) and the game's clock does not count the
 time they take. A Pocket that does not answer a request within half a second is not asked again: a file already read stays in use (`default.pad`, if the
-request that failed was for the game's file), and nothing more is read; if it was the first request, no profile is used.
+request that failed was for the game's file), and nothing more is read; if it was the first request, no profile is used. The time the start takes for them
+is an estimate, not a measurement: from the times measured for the Pocket's answers to such requests (16 to 20 ms to give the ROM's name, 50 ms to make a
+file: [mips.md](mips.md)), about 50 to 75 ms with no file, and 100 to 150 ms with both files.
 
 ## Controllers in the Dock
 
@@ -278,14 +287,15 @@ Up to four players can play with the controllers connected to the Dock. Each con
 | Controller | Result |
 |---|---|
 | Nintendo Switch Pro Controller | Works well. |
-| Xbox controller | The two joysticks are swapped. A [controller profile](#an-xbox-controller-swapped-sticks) swaps them back: `swap sticks = on` for its player. |
-| Nintendo Switch Online N64 controller | The joystick does not work. C-Right and C-Up are unassigned or repeat another button. |
-| 8BitDo 64 controller | C-Right and C-Down repeat another button. (Reported before the Pocket's firmware 3.0, whose new 8BitDo 64 mapping has not been checked with this core.) |
+| Xbox controller | Before firmware 3.0, over USB, the two joysticks were swapped; 3.0 fixes it. With older firmware, a [controller profile](#swapped-sticks) swaps them back: `swap sticks = on` for its player. |
+| Nintendo Switch Online N64 controller | Before firmware 3.0: the joystick does not work, and C-Right and C-Up are unassigned or repeat another button. Reported fixed by 3.0 (upstream issue #130). With 3.0 its C buttons are expected on the right stick and its Z on `ZL`: likely, not checked. |
+| 8BitDo 64 controller | Before firmware 3.0: C-Right and C-Down repeat another button. Reported fixed by 3.0 (upstream issue #213). With 3.0 its C buttons are expected on the right stick, its left Z on `ZL` and its right Z on `ZR`: likely, not checked. |
 
 ### Known problems
 
-* **The joystick of any controller works only over Bluetooth.** Over USB, the Dock does not send the four most significant bits of the joystick's X axis, so the joystick cannot work properly. If you need the joystick, connect the controller by Bluetooth; over USB, use the D-pad. With [controller profiles](#a-controller-without-sticks), `sticks = off` for that player keeps the sticks out of its layout and puts each C button on a key.
-* **An Xbox controller's two joysticks are swapped.** With [controller profiles](#an-xbox-controller-swapped-sticks), `swap sticks = on` for that player swaps them back, for every layout.
+* **The joystick of a controller connected by USB.** Before firmware 3.0, over USB, the Dock was reported not to send the four most significant bits of the joystick's X axis (upstream issue #118, a Switch Pro controller), so the joystick cannot work properly; whether 3.0 still does this is not known. If the joystick does not work, connect the controller by Bluetooth, or use the D-pad. With [controller profiles](#a-controller-without-sticks), `sticks = off` for that player keeps the sticks out of its layout and puts each C button on a key.
+* **An Xbox controller's two joysticks were swapped** over USB before firmware 3.0, which fixes it. With older firmware, [controller profiles](#swapped-sticks) swap them back: `swap sticks = on` for that player.
+* **The left stick on the D-pad.** Before firmware 3.0 the Dock was seen to press the D-pad too while a Switch Pro controller's left stick was pushed (upstream pull request #122). The core ignores those D-pad presses while a setting reads the left stick. Whether 3.0 still does this, and for which controllers, has not been checked: where it does, a layout with **D-pad** set to D-pad and the joystick not on the left stick presses the Nintendo 64's D-pad when that stick moves.
 * All the problems on this page have been reported to Analogue Support.
 
 ## Controllers on the Analogizer

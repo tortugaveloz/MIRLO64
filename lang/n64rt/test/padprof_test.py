@@ -130,9 +130,9 @@ def for_pad(prof, player, typ, variant=None):
 
 
 def stickless(profs, player, typ, joy):
-    """("A Dock controller has no sticks when its player's sticks are off, or it is a controller the Dock reports without sticks (KEY_TYPE 2) whose stick
-    bytes are all 0 or all 1")"""
-    return typ in (2, 3) and (style(profs, player, 'sticks') == 'off' or typ == 2 and joy in (0, 0xFFFFFFFF))
+    """("A Dock controller has no sticks when its player's sticks are off, or it is a controller the Dock reports without analog sticks (KEY_TYPE 2),
+    whatever its stick bytes")"""
+    return typ in (2, 3) and (style(profs, player, 'sticks') == 'off' or typ == 2)
 
 
 def give_c_keys(src):
@@ -283,7 +283,8 @@ class Test:
             (0, T3 | b('up'), CENTRE, 0, S_LSTICK, N['DUP'], 0, 0),                   # the Dock pad's D-pad is the N64's (stick centred)
             (0, T3, joy(0xFF, 0x80, 0x80, 0x80), 0, S_LSTICK, 0, 80, 0),              # its left stick, full right
             (0, T3, joy(0xC0, 0x40, 0x80, 0x80), 0, S_LSTICK, 0, 37, 37),             # 64 right, 64 up: r = 90, zone 16: 64 * 74 * 80 / (90 * 111) = 37
-            (0, T2, joy(0x80, 0xFF, 0x80, 0x80), 0, S_LSTICK, 0, 0, -80),             # a type 2 pad with stick bytes: believed (down)
+            (0, T2, joy(0x80, 0xFF, 0x80, 0x80), 0, S_LSTICK, 0, 0, 0),               # a type 2 pad has no sticks for a profile, whatever its bytes: not read
+            (0, T2 | b('down'), joy(0x80, 0xFF, 0x80, 0x80), 0, S_LSTICK, N['DDOWN'], 0, -80),  # its D-pad is the joystick (and the N64's D-pad)
             (0, T2 | b('left'), joy(0, 0, 0, 0), 0, S_LSTICK, N['DLEFT'], -80, 0),    # a type 2 pad sending 0: the D-pad is the stick and the N64's D-pad
             (1, T3, joy(0x80, 0x80, 0x00, 0x80), 0, S_LSTICK, 0, -80, 0),             # player 2: R stick
             (1, T3, joy(0x00, 0x80, 0x80, 0x80), 0, S_LSTICK, 0, 0, 0),               # player 2's left stick moves nothing
@@ -424,7 +425,7 @@ class Test:
             (0, T3 | b('R2'), CENTRE, 0, S_LSTICK, N['CUP'], 0, 0),                   # player 1, sticks on: as the file says
             (0, T3, joy(0x80, 0x80, 0x00, 0x80), 0, S_LSTICK, N['CLEFT'], 0, 0),
         ])
-        self.hand('no sticks: [dock no sticks], and a type 2 pad sending none', ('[dock]\nc buttons = R stick\nC-Down = none\nstick = L stick\n'
+        self.hand('no sticks: [dock no sticks], and a type 2 pad, whatever it sends', ('[dock]\nc buttons = R stick\nC-Down = none\nstick = L stick\n'
                                                                                   '[dock no sticks]\nC-Down = L\nZ = ZL\n[p1]\nsticks = off\ndock style = modern\n'
                                                                                   '[dock modern]\nZ = R\n', None), [
             (0, T3 | b('L1'), CENTRE, 0, S_LSTICK, N['CDOWN'], 0, 0),                 # [dock no sticks]: C-Down on L (so no key of the table for it)
@@ -434,9 +435,16 @@ class Test:
             (0, T3 | b('up'), joy(0x80, 0x00, 0x80, 0x80), 0, S_LSTICK, 0, 0, 80),    # the D-pad is the joystick, the stick nothing
             (1, T2 | b('L1'), 0, 0, S_LSTICK, N['CDOWN'], 0, 0),                      # player 2's type 2 pad sending 0: no sticks
             (1, T2 | b('L1'), 0xFFFFFFFF, 0, S_LSTICK, N['CDOWN'], 0, 0),             # or all ones
-            (1, T2 | b('L1'), CENTRE, 0, S_LSTICK, N['Z'], 0, 0),                     # with stick bytes: [dock]
+            (1, T2 | b('L1'), CENTRE, 0, S_LSTICK, N['CDOWN'], 0, 0),                 # or centred stick bytes: a type 2 pad has no sticks, whatever it sends
+            (1, T2 | b('L1'), joy(0x20, 0xE0, 0x80, 0x00), 0, S_LSTICK, N['CDOWN'], 0, 0),  # or any bytes: its sticks are not read
             (1, T3 | b('L1'), 0, 0, S_LSTICK, N['Z'] | N['CUP'], -80, 80),            # a type 3 pad sending 0: [dock], its sticks pushed (only "sticks = off" says)
-            (1, T2, joy(0x80, 0x80, 0x80, 0x00), 0, S_LSTICK, N['CUP'], 0, 0),        # (with bytes: the right stick up is C-Up)
+            (1, T2, joy(0x80, 0x80, 0x80, 0x00), 0, S_LSTICK, 0, 0, 0),               # (its right stick up is nothing: no option reads a stick)
+            (1, T2 | b('R2'), joy(0x80, 0x80, 0x80, 0x00), 0, S_LSTICK, N['CUP'], 0, 0),   # (C-Up is on ZR)
+        ])
+        # a type 2 pad with no profile for it (a file for the Pocket's keys only): v1.0.2's own mapping, which believes its stick bytes unless all 0 or all 1
+        self.hand('a type 2 pad without a profile: v1.0.2', ('[pocket]\nZ = R\n', None), [
+            (1, T2, joy(0x80, 0xFF, 0x80, 0x80), 0, S_LSTICK, 0, 0, -80),             # its left stick, down: read, as v1.0.2 reads it
+            (1, T2 | b('left'), 0, 0, S_LSTICK, 0, -80, 0),                           # sending 0: the D-pad is the stick (the menu's D-pad None), as v1.0.2
         ])
         # swap sticks = on: after everything, Stick, C buttons and D-pad set to the L stick read the R stick and the reverse; not for a pad without sticks
         swp = '[p2]\nswap sticks = on\n[p3]\nswap sticks = ON\nsticks = off\n[dock]\nstick = L stick\nc buttons = R stick\n'
