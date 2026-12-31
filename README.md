@@ -78,6 +78,8 @@ The core's own menu on the Pocket. The default of each is in bold.
 | Modifier | **None**, L, R, ZL, ZR | Held, it turns the face buttons into the four C buttons and it makes the D-pad presses half a joystick press |
 | Restart Game | (an action) | Starts the game over, as a console switched off and on, with everything the Pocket loaded as it is (the ROM, the saves, the Transfer Paks' Game Boy games). It is the last entry. For a game that looks at its Transfer Pak only when it starts: load the Game Boy game with Load Transfer Pak 1 (or 2) while the N64 game runs, then choose Restart Game. A game that looks at its pak again at its menus needs no restart. Nothing restarts by itself ([Restart Game](docs/mips.md#restart-game)) |
 
+A [controller profile](docs/controllers.md#controller-profiles-the-pockets-buttons-and-the-docks-controllers-apart) (a small text file) gives the Pocket's buttons and the Dock's controllers layouts and options of their own, for every game or for one.
+
 ### Saves
 
 The Pocket writes them to `Saves/n64/common/` when you quit the core. A file appears once the game has saved.

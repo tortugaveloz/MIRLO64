@@ -69,7 +69,7 @@
 #define LAYOUT_GSDB_SLOT    11
 #define LAYOUT_GSDB_MAX     0x000F0000      /* up to the shadow plane at 0x4320_0000 (960 KiB; the database is some 0.7 MB) */
 #define LAYOUT_GSIO         0x43800000      /* slot LAYOUT_GSIO_SLOT's buffer: the file as it is read or written, 64 KiB (the bridge's 0x0780_0000: the RDRAM's start) */
-#define LAYOUT_GSIO_SLOT    10
+#define LAYOUT_GSIO_SLOT    10              /* (the controller profiles are read through it too, before the picker: n64rt_padfile.c) */
 #define LAYOUT_GSIO_MAX     0x00010000
 #define LAYOUT_GSP_TXT      0x43810000      /* a copy of the file's text, 64 KiB */
 #define LAYOUT_GSP_GAME     0x43820000      /* the game's cheats and the choice (n64rt_gspick.c), 32 KiB */

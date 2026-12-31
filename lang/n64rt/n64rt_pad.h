@@ -33,7 +33,8 @@
  * default layout before the Pocket has written anything): 1 the Pocket's L, 2 R, 3 ZL (L2), 4 ZR (R2), 5 none, 6 A, 7 B, 8 X,
  * 9 Y, 10 Select, 11 Start (anything else is none too).
  *   Modifier: 0 = none
- * The N64's Z, L and R are the Pocket's L, ZL and R keys, always: the Controls menu (input.json) is where they move.
+ * The N64's Z, L and R are the Pocket's L, ZL and R keys, always: the Controls menu (input.json) is where they move, and a controller
+ * profile (n64rt_padprof.h: the keys and the settings before this function sees them) for one kind of pad or one player.
  * Nothing couples them: a key may serve two N64 buttons if asked to, and the Modifier key never reaches the game.
  *
  * The C buttons are always on the face buttons: C-left on Y, C-right on X, C-down on Select, C-up on ZR (the Controls menu's C-Up),

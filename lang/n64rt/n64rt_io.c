@@ -555,6 +555,7 @@ s32 n64rt_osPiRawReadIo(u32 dev, u32 *data) { return io_read(0xB0000000u | dev, 
 
 /* ---- SI: controller 1 is the Pocket's (or the dock's first pad) --------------- */
 #include "n64rt_pad.h"          /* the keys and the settings to the N64 controller (a pure function: host-tested) */
+#include "n64rt_padprof.h"      /* and a controller profile's layout and settings first, if a file gives one (n64rt_padfile.c) */
 static void read_pad(OSContPad *p, int index)
 {
     u32 k, j;
@@ -564,11 +565,14 @@ static void read_pad(OSContPad *p, int index)
     case 2:  k = apf_input_cont3_key_read(); j = apf_input_cont3_joy_read(); break;
     default: k = apf_input_cont4_key_read(); j = apf_input_cont4_joy_read(); break;
     }
-    n64rt_pad_map(k, j, apf_interact_interact0_read(), apf_interact_interact1_read(), &p->button, &p->stick_x, &p->stick_y);
+    u32 s0 = apf_interact_interact0_read(), s1 = apf_interact_interact1_read();
+    n64rt_padprof_apply(n64rt_padfile_eff(index, k), &k, &s0, &s1);
+    n64rt_pad_map(k, j, s0, s1, &p->button, &p->stick_x, &p->stick_y);
     p->errnum = 0;
 #ifdef N64RT_PADLOG
-    /* (make PADLOG=1) what the dock sends and what the game gets, on the JTAG UART whenever a pad's words change, at most every 20 reads
-     * of it: KEY_TYPE in the key word's top nibble, the stick bytes LX LY RX RY from the low byte up */
+    /* (make PADLOG=1) the key word (as the controller profile, if one is on, made it) and the stick word the dock sends, and what the game gets, on the
+     * JTAG UART whenever a pad's words change, at most every 20 reads of it: KEY_TYPE in the key word's top nibble, the stick bytes LX LY RX RY from the
+     * low byte up */
     {
         static u32 s_lk[4], s_lj[4], s_wait[4];
         if (s_wait[index]) s_wait[index]--;
