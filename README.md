@@ -52,7 +52,7 @@ The Analogue Pocket has 8 buttons and a D-Pad. A typical configuration of the Ni
 
 With this, you will have all buttons accessible. Start can be pressed with the combination C-Down + C-Up, which in that configuration is the "-" and "+" buttons.
 
-For more information about controllers and more controller options, please see [docs/controllers.md](docs/controllers.md).
+For more information about controllers and more controller options, please see [docs/controllers.md](docs/controllers.md). A [controller profile](docs/controllers.md#controller-profiles-the-pockets-buttons-and-the-docks-controllers-apart) (a small text file) gives the Pocket's buttons and the Dock's controllers different layouts and options, for every game or for one.
 
 ## More information
 
