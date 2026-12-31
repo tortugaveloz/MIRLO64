@@ -326,7 +326,7 @@ their CRCs (ROM hacks, translations and a debug ROM). A hack gets its own line, 
   them, and so, in most lines, are L and R. In 33 lines the game has no use for one of those buttons, or wants another with it, and its key
   carries another: L is C-Up in Ocarina of Time and Majora's Mask, Z in Mario Kart 64 and Star Fox 64, C-Left in Jet Force Gemini, for example; the
   line's own text shows which.
-  The C buttons are on the right stick, which on an 8BitDo 64 is its C buttons. What only a modern controller has (X, Y, and on an 8BitDo 64 the
+  The C buttons are on the right stick, which on an 8BitDo 64 is expected to be its C buttons (firmware 3.0; not checked on hardware). What only a modern controller has (X, Y, and on an 8BitDo 64 the
   right Z and minus too) adds to that: the C buttons, or the game's frequent actions, such as fire on ZR. The D-pad is the Nintendo 64's D-pad unless
   the game wants something else.
 * `[dock modern]`, in 9 lines: the games whose best layout on a modern controller cannot be the 8BitDo 64's. The two-stick shooters move with
@@ -335,7 +335,7 @@ their CRCs (ROM hacks, translations and a debug ROM). A hack gets its own line, 
 * `[dock no sticks]`, in 35 lines: where the layout the core makes for a controller without sticks would not suit the game: the D-pad moves
   the joystick there and also presses the Nintendo 64's D-pad, which some games use for something else (and a game played on the D-pad wants the
   other way round), or the C buttons the core places would share a key with another button. Every other line relies on that automatic layout.
-  A controller connected by USB or a 2.4 GHz adapter needs `sticks = off` for its player (see [A controller without sticks](#a-controller-without-sticks)).
+  A controller whose sticks do not work (over USB before firmware 3.0, for one) needs `sticks = off` for its player (see [A controller without sticks](#a-controller-without-sticks)).
 
 Each line was written from the game's manual, the hack's readme, FAQs and walkthroughs, and for some hacks their source or the ROM's own code. Three
 SM64 hacks (Return to Yoshi's Island, Only Up 64, Peach's Fury) document no controls of their own, so their lines are Super Mario 64's, and Virtual Pro
@@ -350,20 +350,21 @@ database = on
 ```
 
 Leave the Pocket's Controls menu and the core's controller options at their defaults. Add `dock style = modern` only if you want the 9 games'
-modern layouts (your controllers are Switch Pro or Xbox style), and `sticks = off` in a player's section (`[p2]`, ...) for a controller connected by USB.
+modern layouts (your controllers are Switch Pro or Xbox style), and `sticks = off` in a player's section (`[p2]`, ...) for a controller whose sticks do not work.
 Your files still come first. A game's own `.pad` changes what you want for that game, and `database = off` in it turns the line off for that game alone.
 An update of the core replaces `n64paddb.txt`, so keep your own changes in `.pad` files, not in the database.
 
-**An Xbox controller** needs `swap sticks = on` for its player in `default.pad` ([An Xbox controller: swapped sticks](#an-xbox-controller-swapped-sticks)):
-the Dock swaps its two sticks, and without the swap its right stick would move the joystick in every line. With it, every line works as written, the
-`[dock modern]` parts included.
+**Swapped sticks.** Before firmware 3.0 the Dock swapped an Xbox controller's two sticks over USB; 3.0 fixes it. With older firmware (or any controller
+whose sticks still arrive swapped), `swap sticks = on` for its player in `default.pad` ([Swapped sticks](#swapped-sticks)) swaps them back, so every line
+works as written, the `[dock modern]` parts included. Do not set it for a controller whose sticks are not swapped.
 
-**8BitDo 64.** The lines take its C buttons as arriving only as its right stick. If yours also repeats C-Right and C-Down on another button (see
-[Tested controllers](#tested-controllers)), those two press that button too, with the database as without it.
+**8BitDo 64.** The lines take its C buttons as arriving only as its right stick, as expected with firmware 3.0 (not checked on hardware). Before 3.0,
+C-Right and C-Down were reported to repeat another button too (see [Tested controllers](#tested-controllers)); with such firmware, those two press that
+button too, with the database as without it.
 
 **Without sticks.** Checked for every line, through the runtime's parser, with `sticks = off` and with a pad the Dock reports without sticks. On a **modern controller
 without sticks** (all its keys), every button the game uses has a key, and no key presses two buttons that the game's Dock layout keeps apart. An
-**N64-shaped controller without sticks** (an 8BitDo 64 over USB: eight keys, no X or Y) is not fully covered: in 128 of the 133 lines at least one
+**N64-shaped controller without sticks** (an 8BitDo 64 with `sticks = off`: eight keys, no X or Y) is not fully covered: in 128 of the 133 lines at least one
 button the game uses cannot be pressed on it, mostly C-Left and C-Right, which the automatic layout puts on Y and X (in 49 lines one of them is a core
 action). For such a player, give those buttons keys in that game's own `.pad` (its `[dock no sticks]`), as [A controller without
 sticks](#a-controller-without-sticks) shows: keys the game's line leaves free, since what the line puts on a key stays there. In `default.pad` that
