@@ -603,7 +603,7 @@ void n64rt_run(const n64rt_game_t *g)
 #endif
 
     n64rt_os_init();
-    if (n64rt_picker_cycles) n64rt_os_count_rewind(n64rt_picker_cycles);       /* (a wait in the picker is not the game's age) */
+    if (n64rt_picker_cycles + n64rt_padfile_cycles) n64rt_os_count_rewind(n64rt_picker_cycles + n64rt_padfile_cycles);   /* (a wait in the picker, or for the controller profiles' files, is not the game's age) */
 #ifdef N64RT_ULTRACE
     {   u32 cnt; __asm__ volatile("mfc0 %0, $9" : "=r"(cnt)); timer0_uptime_latch_write(1);
         printf("n64rt: ul: the game's start: Count %lu, uptime %lu ms, the picker took %lu ms\n", (unsigned long)cnt, (unsigned long)(timer0_uptime_cycles_read() / (CONFIG_CLOCK_FREQUENCY / 1000u)), (unsigned long)(n64rt_picker_cycles / (CONFIG_CLOCK_FREQUENCY / 1000u))); }

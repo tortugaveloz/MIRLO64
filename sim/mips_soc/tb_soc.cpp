@@ -27,6 +27,9 @@
 //   POCKET_FS=<dir> the Pocket's target commands for files the program asks by path (the Transfer Pak (SD)'s Game Boy saves,
 //                    n64rt_gbvirt.c): GETFILE gives the path of the file in slots 8 and 9 (SLOT<n>_PATH=<path>, else /Assets/gbc/common/
 //                    <the file's name>) and of the game's slot 0 (SLOT0_PATH=<path>, else /Assets/n64/common/<the ROM= file's name>), OPENFILE opens <dir><path> into the slot (created by flag 1), READ and WRITE move it
+//                    (without POCKET_FS the bench is a Pocket with an empty card: GETFILE as above, OPENFILE "not there" (3), or "refused" (4) for one it
+//                    should make -- the runtime looks for its controller profiles at every start, n64rt_padfile.c, and a Pocket always answers)
+//   POCKET_SILENT=1  (without POCKET_FS) no answer to GETFILE and OPENFILE at all: a Pocket that does not answer them
 //   (an OPENFILE of a file larger than its slot's data.json size_maximum prints "[pocket: ERROR File id [k] too large ...]": the framework's error)
 //   POCKET_NO_TRUNC=1  an OPENFILE of a file that exists with the set-size flag leaves its size alone (a Pocket that does not shorten it: a shorter write leaves the old tail)
 //   SLOT_AT=<frame>:<slot>:<file>[,...]  a slot's file the Pocket loads while the game runs (the core menu's "Load Transfer Pak 1":
@@ -1159,6 +1162,7 @@ int main(int argc, char **argv)
     long br_done_at = -1;                           // the bridge's read completes then (sys cycles)
     // POCKET_FS: the target commands the program gives a path to (GETFILE, OPENFILE) and the READ and WRITE of the file opened
     const char *pocket_fs = getenv("POCKET_FS");
+    const bool pocket_answers = pocket_fs || !getenv("POCKET_SILENT");     // (no POCKET_FS: an empty card, unless POCKET_SILENT)
     std::map<int, std::string> opened;              // slot -> the host file opened into it
     t->br_result = 0; t->br_complete = 0;
     auto path_at = [&](uint32_t a) { std::string p; for (uint32_t i = 0; i < 256; i++) { char c = (char)(rd_word(((a & 0x3FFFFFF) + i) >> 2) >> (24 - 8 * (i & 3))); if (!c) break; p += c; } return p; };
@@ -1475,7 +1479,7 @@ int main(int argc, char **argv)
                 t->br_result = 0; t->br_complete = 0;
                 br_done_at = sys + 200 + len * (double)TB_SYS_HZ / 40e6;
             }
-            if (pocket_fs && t->br_req_getfile) {
+            if (pocket_answers && t->br_req_getfile) {
                 const int k = t->br_slot;
                 const char *e = k == 0 ? getenv("SLOT0_PATH") : k == 8 ? getenv("SLOT8_PATH") : getenv("SLOT9_PATH");
                 std::string path = e ? e : "", f = k == 8 ? (getenv("SLOT8") ? getenv("SLOT8") : "") : (getenv("SLOT9") ? getenv("SLOT9") : "");
@@ -1489,6 +1493,11 @@ int main(int argc, char **argv)
                 }
                 printf("[pocket: GETFILE slot %d -> %s]\n", k, path.c_str()); fflush(stdout);
                 cmd_done(path.empty() ? 3 : 0, 0);
+            }
+            if (!pocket_fs && pocket_answers && t->br_req_openfile) {            // (the empty card: nothing to open, nowhere to make a file)
+                const uint32_t flags = rd_word(((t->br_addr & 0x3FFFFFF) + 0x100) >> 2);
+                printf("[pocket: OPENFILE slot %d %s flags %u -> %d, -1 bytes]\n", (int)t->br_slot, path_at(t->br_addr).c_str(), flags, (flags & 1) ? 4 : 3); fflush(stdout);
+                cmd_done((flags & 1) ? 4 : 3, 0);
             }
             if (pocket_fs && t->br_req_openfile) {
                 const int k = t->br_slot;
