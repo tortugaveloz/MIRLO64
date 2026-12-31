@@ -100,7 +100,9 @@ if l is not None:
         check(len(a) == len(b) and not diff, "B: the RDRAM at the end is the same as the runtime without the picker's, but for the game's timing words (%d other bytes differ)" % len(diff))
 l = log("C")
 if l is not None:
-    check(picker_count(l) == 1 and "[pocket: OPENFILE slot 10" not in l, "C: the picker ran, found no cheats and opened no file")
+    opens = re.findall(r"\[pocket: OPENFILE slot 10 (\S+) ", l)          # (the controller profiles look for theirs at every start: n64rt_padfile.c)
+    check(picker_count(l) == 1 and not [p for p in opens if not p.endswith(".pad")],
+          "C: the picker ran, found no cheats and opened no file (only the controller profiles' .pad files were looked for: %s)" % ", ".join(opens))
     check(game_ran(ram("C")), "C: the game started")
 l = log("D")
 if l is not None:

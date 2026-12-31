@@ -12,7 +12,7 @@ zip holds, from the SD card's root:
                              LICENSE.txt, NOTICE.txt
     Platforms/n64.json     the platform (Console > Nintendo 64) and its image
     Platforms/_images/n64.bin
-    Assets/n64/common/     n64rt.sys, n64savedb.txt (pkg/pocket) and
+    Assets/n64/common/     n64rt.sys, n64savedb.txt, n64paddb.txt (pkg/pocket) and
                              PUT_ROMS_HERE.txt: where the games go
 
 so a user unzips it onto the card's root and is done. Entries are written in

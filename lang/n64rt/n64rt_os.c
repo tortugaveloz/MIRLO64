@@ -1659,8 +1659,8 @@ void n64rt_mon_dump(void)
 #endif
 #endif
 
-/* The CPU's Count after a wait in the GameShark picker, put back by the wait (cycles of the SoC's uptime, which Count counts at s_count_q8 / 512 each): the game starts with the age a console that did not
- * wait would have. Only called when the picker ran. */
+/* The CPU's Count after a wait in the GameShark picker or for the controller profiles' files (n64rt_padfile.c), put back by the wait (cycles of the SoC's uptime, which Count counts at s_count_q8 / 512 each):
+ * the game starts with the age a console that did not wait would have. */
 void n64rt_os_count_rewind(u64 cycles)
 {
     const u32 d = (u32)((cycles * s_count_q8) >> 9);
