@@ -849,6 +849,40 @@ class Test:
             (1, T3 | b('L2'), CENTRE, m0, m1, N['L'], 0, 0)])                          # its crc= line: nothing
         self.db_case('page example, OoT 1.1', ex, H('NZLE', 1), (on, None), [(1, T3 | b('up'), CENTRE, m0, m1, N['DUP'], 0, 0)])
         self.db_case('page example, OoT 1.2', ex, H('NZLE', 2), (on, None), [(1, T3 | b('up'), CENTRE, m0, m1, 0, 0, 80)])    # not rev=0,1: no line
+        # the Dock styles: a line's [dock n64] and [dock modern] parts are for the players whose style the files make it; a line cannot set a style
+        DBS = 'NSME dock style = n64 | [dock] Z = R\nNSME [p2] dock style = modern | [dock] Z = R\nNSME [p3] sticks = off | [dock] Z = R\nNSME [p4] swap sticks = on | [dock] Z = R\nNSME [dock n64] L = L | Z = ZL | [dock modern] Z = ZL, ZR | C-Up = none\n'
+        self.db_case('styles', DBS, H('NSME'), (on + '[p1]\ndock style = n64\n[p3]\ndock style = modern\n', None), [
+            (0, T3 | b('L1'), CENTRE, 0, M, N['L'], 0, 0),                             # player 1, n64: the line's [dock n64] L on L (lines 1 and 2 passed over)
+            (0, T3 | b('L2'), CENTRE, 0, M, N['Z'], 0, 0),                             # and Z on ZL
+            (0, T3 | b('R2'), CENTRE, 0, M, N['CUP'], 0, 0),                           # ZR still C-Up
+            (1, T3 | b('R2'), CENTRE, 0, M, N['CUP'], 0, 0),                           # player 2, no style (the line's is not counted): neither part
+            (1, T3 | b('L1'), CENTRE, 0, M, N['Z'], 0, 0),
+            (2, T3 | b('R2'), CENTRE, 0, M, N['Z'], 0, 0),                             # player 3, modern: Z on ZR, no longer C-Up
+            (2, T3 | b('L1'), CENTRE, 0, M, 0, 0, 0),                                  # L1: nothing (Z moved off it; the line's L = L is n64's)
+            (0, T1 | b('L1'), CENTRE, 0, M, N['Z'], 0, 0),                             # the Pocket's keys: none of it
+        ])
+        DBK = 'NSME [dock] stick = L stick | c buttons = R stick | Z = ZL | [dock modern] Z = ZL, ZR | C-Up = none\n'
+        self.db_case('sticks off: the line\'s [dock] only, no stick option', DBK, H('NSME'), (on + '[p2]\nsticks = off\n', None), [
+            (1, T3, joy(0x00, 0x80, 0xFF, 0x80), 0, 0, 0, 0, 0),                       # player 2: neither the line's L stick nor its C buttons on the R stick
+            (1, T3 | b('left'), joy(0x05, 0x80, 0x80, 0x80), 0, 0, 0, -80, 0),         # the D-pad is the joystick
+            (1, T3 | b('R2'), CENTRE, 0, 0, N['CUP'], 0, 0),                           # not the line's [dock modern]
+            (1, T3 | b('L2'), CENTRE, 0, 0, N['Z'] | N['L'], 0, 0),                    # its [dock] Z on ZL
+            (0, T3, joy(0x00, 0x80, 0xFF, 0x80), 0, 0, N['CRIGHT'], -80, 0),           # player 1: the line's sticks
+        ])
+        self.db_case('styles: the files over the line, per style', DBS, H('NSME'), (on + '[dock n64]\nZ = A\n', '[all]\ndock style = n64\n'), [
+            (2, T3 | b('A'), CENTRE, 0, M, N['Z'] | N['A'], 0, 0),                     # player 3, n64 (the game's [all]): default.pad's Z on A, not the line's ZL
+            (2, T3 | b('L1'), CENTRE, 0, M, N['L'], 0, 0),                             # the line's L on L, which no file sets
+        ])
+        ex2 = re.search(r'### The controller database.*?```\n.*?```.*?```\n(.*?)```', DOC, re.S).group(1)
+        self.db_case('page example, the Dock styles', ex2, H('NDNE'), (on + '[p1]\ndock style = modern\n[p2]\ndock style = n64\n[p3]\nsticks = off\n', None), [
+            (0, T3, joy(0x80, 0x80, 0x00, 0x80), m0, m1, 0, -80, 0),                   # player 1, modern: the right stick the joystick
+            (0, T3, joy(0x80, 0x00, 0x80, 0x80), m0, m1, N['CUP'], 0, 0),              # the left stick the C buttons
+            (1, T3, joy(0x80, 0x00, 0x80, 0x80), m0, m1, 0, 0, 80),                    # player 2, n64: [dock] alone, the left stick the joystick
+            (1, T3 | b('R2'), CENTRE, m0, m1, N['Z'], 0, 0),                           # Z on ZR too
+            (2, T3 | b('R2'), joy(0x03, 0x80, 0x03, 0x80), m0, m1, N['CUP'], 0, 0),    # player 3, without sticks: C-Up on ZR
+            (2, T3 | b('left'), joy(0x03, 0x80, 0x03, 0x80), m0, m1, 0, -80, 0),       # the D-pad the joystick
+            (3, T3 | b('R2'), CENTRE, m0, m1, N['Z'], 0, 0),                           # player 4, no style: [dock]
+        ])
         # random databases (selectors well and badly formed, profiles from the random generator), files with "database =", menus
         rng = self.rng
         ids = ['NSME', 'NSM?', 'NSMJ', 'nsme', '????', 'N?ME', 'NZLE', 'NSM', 'NSMEE']
@@ -863,7 +897,9 @@ class Test:
                 else:
                     q = [rng.choice(ids)] + rng.sample(sels, rng.choice((0, 0, 1, 1, 2)))
                     body = rng.choice(['-', '', ' | '.join(re.split(r'\r\n|\r|\n', self.rnd_profile())[:5]), '[dock] Z = ZL | stick = L stick | start macro = none',
-                                       '[pocket] C-Up = Start | start macro = C-Down + C-Up', 'dead zone = 30 | r modifier = half | d-pad = D-pad'])
+                                       '[pocket] C-Up = Start | start macro = C-Down + C-Up', 'dead zone = 30 | r modifier = half | d-pad = D-pad',
+                                       '[dock n64] Z = ZL | L = L | [dock modern] Z = ZL, ZR | C-Up = none | dead zone = 20', 'dock style = n64 | Z = ZL', '[p2] sticks = off | Z = ZL',
+                                       '[dock] stick = L stick | [Dock N64] d-pad = D-pad | [dock modern] r modifier = face'])
                     lines.append(' '.join(q) + ('  ' + body if body else '') + rng.choice(['', '  # a game']))
             dbtext = rng.choice(['\n', '\r\n', '\r']).join(lines) + '\n'
             h = H(rng.choice(['NSME', 'NSMJ', 'NZLE', 'nsmE']), rev=rng.choice([0, 1, 2]), crc=rng.choice(crcs + [bytes(8)]))
