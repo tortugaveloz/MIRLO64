@@ -294,7 +294,15 @@ What a line gives is the least it can: **your files and your menu beat it**.
   page gives).
 
 A database line should describe what the game needs for any player: the Pocket's buttons (`[pocket]`: every button the game uses on the handheld's own keys) and
-the Dock's controllers (`[dock]`: the left stick, Z on the Z trigger, L on L, the C buttons on the right stick, the D-pad as the game wants it).
+the Dock's controllers (`[dock]`: one layout for both [shapes](#two-kinds-of-dock-controller) where it can be: the left stick, Z on the Z trigger, L on L, the C
+buttons on the right stick, the D-pad as the game wants it, and X, Y, ZR and Select for what a modern controller wants). Where the two shapes need different
+layouts, the line has a `[dock modern]` part (or a `[dock n64]` part), as a file can; each is for the players whose style the files make it, and a player with no
+style gets `[dock]` alone. The line cannot set a style: `dock style` in a line makes it one that is not understood, as `sticks` and `swap sticks` do. A controller [without
+sticks](#a-controller-without-sticks) gets the line's `[all]`, `[dock]`, `[dock no sticks]` and player parts, and then the rules for it. For example:
+
+```
+NDN?  [dock] stick = L stick | c buttons = R stick | Z = ZL, ZR | L = L | C-Up = none | [dock modern] stick = R stick | c buttons = L stick
+```
 
 **When it is read.** The files are read when the game starts and at "Restart Game"; a change counts from the next start. A Sleep and a Memory keep the profile
 the game had when they were made: a state put back has its own, whatever the files say now. A real N64 controller on the Analogizer's SNAC port is the game's own

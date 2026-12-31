@@ -13,7 +13,9 @@ build of n64rt_padprof.h and n64rt_pad.h, which padprof_test.py checks against t
   run R  run P's files and "Restart Game" (INTERACT_AT) at field 25: both files are read again at the restart, and the game starts again (no controllers)
   run S  the Dock styles: four Dock pads (types 3, 3, 2, 3), players 1 and 3 n64 by default.pad's [p1] and [p3], player 3 modern again by the game's [p3],
          player 2 no style, player 4's sticks off (a USB pad's stick bytes, not read), player 3's type 2 pad sending no stick bytes for a while;
-         [dock], [dock n64], [dock modern] and [dock no sticks] each giving what it should to whom, and a C button on a stick only given a key without sticks
+         [dock], [dock n64], [dock modern] and [dock no sticks] each giving what it should to whom, and a C button on a stick only given a key without sticks;
+         the game's file says "database = on", and the database's line for the ROM has a [dock n64] part and a [dock modern] part, each under the files
+         for the players of that style
   run D  default.pad with "database = on", the game's file, and the database /Assets/n64/common/n64paddb.txt: a line for the ROM that is not understood
          ("crc = ..." with spaces: passed over), then its line (by its CRCs), which fills in only what the files and the menu leave
   (N, P and M have an n64paddb.txt on the card too, and no "database = on": it is not opened)
@@ -122,6 +124,12 @@ STYLE_GAME = '''[p3]
 dock style = modern
 [dock n64]
 start macro = none
+database = on
+'''
+# run S's database: a "dock style" line for the ROM (not understood: the style is the player's), then its line: n64 pads get ZR as C-Left too, modern ones a
+# dead zone of 30 % (the menu's is at its default) and not Z on A (the files give Z)
+PADDB_S = '''???? crc=0000000000000000  dock style = n64 | [dock n64] C-Left = ZR
+???? crc=0000000000000000  [dock n64] C-Left = ZR, Y | [dock modern] Z = A | dead zone = 30 |[dock n64] dead zone = 10
 '''
 STATES_S = [
     (0, T3 | k('L2'), C), (0, T3 | k('L1'), C), (0, T3 | k('up'), C), (0, T3 | k('R2'), C), (0, T3 | k('select', 'R2'), C), (0, T3, joy(0x80, 0x80, 0x80, 0x00)),
@@ -248,7 +256,7 @@ jobs = {
     'R': (RT, [('Assets/n64/common/default.pad', DEFAULT_PAD), ('Saves/n64/common/padprof_rom.pad', GAME_PAD)],
           dict(pads=False, mcyc=60, extra=dict(INTERACT_AT='25:0x10000130:1'))),     # (the game is in by field 21; the restarted one by some 20 fields later)
     'D': (RT, [('Assets/n64/common/default.pad', DEFAULT_PAD_D), ('Saves/n64/common/padprof_rom.pad', GAME_PAD_D)]),
-    'S': (RT, [('Assets/n64/common/default.pad', STYLE_DEFAULT), ('Saves/n64/common/padprof_rom.pad', STYLE_GAME)], dict(styles=True)),
+    'S': (RT, [('Assets/n64/common/default.pad', STYLE_DEFAULT), ('Saves/n64/common/padprof_rom.pad', STYLE_GAME)], dict(styles=True, db=PADDB_S)),
     'W': (RT, [('Assets/n64/common/default.pad', SWAP_DEFAULT)], dict(states=(STATES_W, REST_W, {p: C for p in range(4)}))),
 }
 if BASE:
@@ -281,6 +289,7 @@ checks = [   # (what, the runs it needs, the check)
     ('N, P, M: no "database = on": the database not opened', 'NPM', lambda N, P, M: not any('n64paddb' in c for r in (N, P, M) for c in r['cmds'])),
     ('D: the database read, line 4 found (its 4 statements used), one line for the ROM passed over', 'D',
      lambda D: [c.split(' -> ')[1] for c in op(D) if c.startswith('OPENFILE')] == ['0', '0', '0'] and D['db'] == [('4', '4', '1')] and not D['err']),
+    ('S: the database\'s line 2 used (its 4 statements), line 1 ("dock style" in it) passed over', 'S', lambda S: S['db'] == [('2', '4', '1')]),
     ('N, P, M, D: the controllers as padprof_host says', 'NPMD', lambda N, P, M, D: N['ok'] and P['ok'] and M['ok'] and D['ok']),
     ('S: the four Dock pads (types 3, 3, 2, 3) as padprof_host says', 'S', lambda S: S['ok']),
     ('W: swap sticks: default.pad read, every line understood; p2\'s sticks swapped; the controllers as padprof_host says', 'W',
